@@ -77,6 +77,11 @@ enum OfflineSystemPolicy {
     for (name, value) in policy.settings.sorted(by: { $0.key < $1.key }) {
       BuildProgress.write("System setting \(name): \(value)")
     }
+    if let enabled = policy.settings["gatekeeperEnabled"] {
+      try cancellation?.check()
+      try OfflineAccount.configureGatekeeper(
+        data: data, enabled: enabled, uid: systemOwner.uid, gid: systemOwner.gid)
+    }
     var spotlightPaths: [String] = []
     if let enabled = policy.settings["spotlightIndexing"] {
       for (role, directory) in BaseSystemSettings.spotlightStores {

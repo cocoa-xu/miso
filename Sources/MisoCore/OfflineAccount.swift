@@ -174,8 +174,6 @@ enum OfflineAccount {
     try configurePreferences(data: data, configuration: configuration, preferences: preferences)
     try LinuxTranslation.configure(
       data: data, profile: profile, include: configuration.includeLinuxTranslation)
-    try data.mergePlist(
-      "private/var/db/.GKRearmTimer", values: ["event": "masterswitch", "timestamp": Date()])
     let saved = try data.plist(userPath)
     guard let hash = (saved["ShadowHashData"] as? [Data])?.first,
       try verifyPassword(hash, password: configuration.password),
@@ -244,12 +242,26 @@ enum OfflineAccount {
     }
   }
 
+  static func configureGatekeeper(
+    data: GuestVolume, enabled: Bool, uid: uid_t = 0, gid: gid_t = 0
+  ) throws {
+    let preferences = "private/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist"
+    let timer = "private/var/db/.GKRearmTimer"
+    let state = enabled ? "yes" : "no"
+    let now = Date()
+    try data.mergePlist(preferences, values: ["enabled": state], uid: uid, gid: gid)
+    try data.mergePlist(
+      timer, values: ["event": "masterswitch", "timestamp": now], uid: uid, gid: gid)
+    guard try data.plist(preferences)["enabled"] as? String == state,
+      try data.plist(timer)["event"] as? String == "masterswitch",
+      try data.plist(timer)["timestamp"] as? Date == now
+    else { throw MisoError.invalid("Gatekeeper policy readback differs") }
+  }
+
   static func configurePreferences(
     data: GuestVolume, configuration: ImageConfiguration, preferences: String
   ) throws {
-    try data.mergePlist(
-      "private/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist",
-      values: ["enabled": configuration.gatekeeperEnabled ? "yes" : "no"])
+    try configureGatekeeper(data: data, enabled: configuration.gatekeeperEnabled)
     if configuration.disableSleep {
       try data.mergePlist(
         "Library/Preferences/com.apple.PowerManagement.plist",

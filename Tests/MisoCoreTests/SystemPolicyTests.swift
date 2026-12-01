@@ -4,6 +4,48 @@ import Testing
 
 @testable import MisoCore
 
+@Test func inheritedGatekeeperTimerIsRenewedOnlyForAnExplicitPolicy() throws {
+  let temporary = try TemporaryDirectory()
+  defer { temporary.remove() }
+  let systemURL = temporary.url.appendingPathComponent("system")
+  let dataURL = temporary.url.appendingPathComponent("data")
+  try SafeFile.makeDirectory(systemURL)
+  try SafeFile.makeDirectory(dataURL)
+  let system = try GuestVolume(systemURL)
+  let data = try GuestVolume(dataURL)
+  let user = getuid()
+  let group = getgid()
+  let preferences = "private/var/db/SystemPolicyConfiguration/SystemPolicy-prefs.plist"
+  let timer = "private/var/db/.GKRearmTimer"
+  let expired = Date(timeIntervalSince1970: 0)
+  try data.mergePlist(
+    "private/var/db/dslocal/nodes/Default/users/admin.plist",
+    values: ["uid": [String(user)], "gid": [String(group)], "home": ["/Users/admin"]],
+    uid: user, gid: group)
+  try data.mergePlist(
+    preferences, values: ["enabled": "yes", "existing": "preserved"], uid: user, gid: group)
+  try data.mergePlist(
+    timer, values: ["event": "masterswitch", "timestamp": expired], uid: user, gid: group)
+  func apply(_ settings: [String: Bool]) throws {
+    var policy = SystemPolicy()
+    policy.settings = settings
+    _ = try OfflineSystemPolicy.apply(
+      policy, system: system, data: data, account: BaseImageStage.Account("admin", data: data),
+      cancellation: nil, systemOwner: (user, group), configureDataSpotlight: { _ in })
+  }
+  try apply([:])
+  #expect(try data.plist(timer)["timestamp"] as? Date == expired)
+  #expect(try data.plist(preferences)["enabled"] as? String == "yes")
+  let before = Date()
+  try apply(["gatekeeperEnabled": false])
+  let renewed = try #require(data.plist(timer)["timestamp"] as? Date)
+  #expect(renewed >= before && renewed <= Date())
+  #expect(try data.plist(preferences)["enabled"] as? String == "no")
+  #expect(try data.plist(preferences)["existing"] as? String == "preserved")
+  try apply(["gatekeeperEnabled": true])
+  #expect(try data.plist(preferences)["enabled"] as? String == "yes")
+}
+
 @Test func systemPolicyVerificationUsesEffectiveDiagnosticConsentAfterMigration() throws {
   let temporary = try TemporaryDirectory()
   defer { temporary.remove() }

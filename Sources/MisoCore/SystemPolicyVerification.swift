@@ -53,6 +53,16 @@ public enum SystemPolicyVerification {
       for observation in observations where observation.actual != observation.expected {
         throw MisoError.invalid("System preference changed: \(observation.path)/\(observation.key)")
       }
+      if let enabled = policy.policy.settings["gatekeeperEnabled"] {
+        let result = try journal.run(
+          "gatekeeper", NativeCommand("/usr/sbin/spctl", arguments: ["--status"], timeout: 30),
+          expectedExitCodes: [enabled ? 0 : 1])
+        let text = try String(contentsOf: result, encoding: .utf8)
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text == (enabled ? "assessments enabled" : "assessments disabled") else {
+          throw MisoError.invalid("Unexpected Gatekeeper assessment state")
+        }
+      }
       if let enabled = policy.policy.settings["spotlightIndexing"] {
         for (index, volume) in ["/", "/System/Volumes/Data"].enumerated() {
           let result = try journal.run(

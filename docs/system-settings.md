@@ -45,6 +45,7 @@ target image's launchd definitions rather than using the host's service list.
 | `spotlightIndexing`, `automaticBackups` | `false` |
 | `sessionRestore` | `false`: reopen applications/windows after login |
 | `reduceMotion`, `reduceTransparency` | Unchanged |
+| `gatekeeperEnabled` | Unchanged |
 
 Authentication, code-signing trust, networking, SSH/VNC, local crash reports,
 development automation, WebKit debugging and shared asset services are retained
@@ -74,6 +75,12 @@ sudo miso bundle configure-system download/vm --profile system.yaml --output con
 The resulting `configured/vm` retains the original installed software and disk
 compression. This operation does not import/export the image or hash the entire
 disk again; it records clone isolation and source file metadata instead.
+
+An explicit `gatekeeperEnabled` setting also records the current master-switch
+time, as initial account construction does. Apply the intended policy before
+booting a native derivative of an older image so an inherited rearm timer cannot
+immediately undo it. This does not disable macOS's rearm mechanism or use a future
+timestamp. Runtime verification checks the effective `spctl --status` result.
 
 After booting a disposable acceptance clone, run inside that guest:
 

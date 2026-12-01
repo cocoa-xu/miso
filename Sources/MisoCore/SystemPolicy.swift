@@ -45,7 +45,7 @@ public struct SystemPolicy: Codable, Equatable, Sendable {
 
   static let settingNames: Set<String> = [
     "automaticOSUpdates", "automaticAppUpdates", "securityDataUpdates", "automaticBackups",
-    "sessionRestore", "spotlightIndexing", "reduceMotion", "reduceTransparency",
+    "sessionRestore", "spotlightIndexing", "reduceMotion", "reduceTransparency", "gatekeeperEnabled",
   ]
 
   func validate() throws {
