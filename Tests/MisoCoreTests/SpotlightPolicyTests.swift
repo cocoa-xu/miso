@@ -58,11 +58,22 @@ func nativeSpotlightVolumePolicy() throws {
           }
           phase = "verify persisted state for cycle \(cycle)"
           if cycle > 0 {
-            let status = try journal.run(
-              "persisted-spotlight",
-              NativeCommand("/usr/bin/mdutil", arguments: ["-s", data.root.path], timeout: 30))
             let expected = cycle == 1 ? "Indexing enabled." : "Indexing disabled."
-            #expect(try String(contentsOf: status, encoding: .utf8).contains(expected))
+            let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+            var status = ""
+            var matches = false
+            repeat {
+              let output = try journal.run(
+                "persisted-spotlight",
+                NativeCommand("/usr/bin/mdutil", arguments: ["-s", data.root.path], timeout: 5))
+              status = try String(contentsOf: output, encoding: .utf8)
+              matches = status.split(separator: "\n").contains {
+                $0.trimmingCharacters(in: .whitespaces) == expected
+              }
+              if matches { break }
+              Thread.sleep(forTimeInterval: 0.25)
+            } while ContinuousClock.now < deadline
+            #expect(matches, "Spotlight did not settle at \(expected): \(status)")
           }
           phase = "reject invalid targets"
           if cycle == 0 {

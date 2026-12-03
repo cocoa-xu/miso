@@ -25,6 +25,7 @@ public struct SystemPolicy: Codable, Equatable, Sendable {
     var result = Self()
     result.features = Dictionary(
       uniqueKeysWithValues: SystemServiceCatalog.features.keys.map { ($0, .disabled) })
+    result.features["desktopWidgets"] = .unchanged
     result.settings = [
       "automaticOSUpdates": false, "automaticAppUpdates": false,
       "securityDataUpdates": true, "automaticBackups": false, "sessionRestore": false,
@@ -45,7 +46,8 @@ public struct SystemPolicy: Codable, Equatable, Sendable {
 
   static let settingNames: Set<String> = [
     "automaticOSUpdates", "automaticAppUpdates", "securityDataUpdates", "automaticBackups",
-    "sessionRestore", "spotlightIndexing", "reduceMotion", "reduceTransparency", "gatekeeperEnabled",
+    "sessionRestore", "spotlightIndexing", "reduceMotion", "reduceTransparency",
+    "gatekeeperEnabled",
   ]
 
   func validate() throws {
@@ -68,17 +70,6 @@ public struct SystemPolicy: Codable, Equatable, Sendable {
     result.features.merge(overrides.features) { _, new in new }
     result.services.merge(overrides.services) { _, new in new }
     result.settings.merge(overrides.settings) { _, new in new }
-    return result
-  }
-
-  var resolvedServices: [String: ServiceState] {
-    var result: [String: ServiceState] = [:]
-    for feature in features.keys.sorted() {
-      for label in SystemServiceCatalog.features[feature] ?? [] {
-        result[label] = features[feature]
-      }
-    }
-    result.merge(services) { _, new in new }
     return result
   }
 

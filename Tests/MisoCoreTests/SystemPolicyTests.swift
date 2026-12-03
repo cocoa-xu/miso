@@ -107,7 +107,9 @@ import Testing
 
 @Test func slimSystemPolicyKeepsDevelopmentSecurityAndLocalDiagnostics() throws {
   let policy = XcodeBuildProfile.slim.system
-  let disabled = policy.resolvedServices.filter { $0.value == .disabled }
+  let disabled = try SystemServiceRules.resolve(
+    policy, release: MacOSRelease(version: "26.7.3", build: "25G342")
+  ).services.filter { $0.value == .disabled }
   for label in [
     "com.apple.ReportCrash", "com.apple.spindump", "com.apple.logd", "com.apple.analyticsd",
     "com.apple.Siri.agent",
@@ -146,9 +148,11 @@ import Testing
       """.utf8), to: url)
   let profile = try XcodeBuildProfile.read(url)
   #expect(profile.platforms == [.iOS, .watchOS] && profile.trimIntel)
-  #expect(profile.system.resolvedServices["com.apple.imagent"] == .unchanged)
-  #expect(profile.system.resolvedServices["com.apple.photoanalysisd"] == .unchanged)
-  #expect(profile.system.resolvedServices["com.apple.mediaanalysisd"] == .disabled)
+  let resolved = try SystemServiceRules.resolve(
+    profile.system, release: MacOSRelease(version: "26.7.3", build: "25G342"))
+  #expect(resolved.services["com.apple.imagent"] == .unchanged)
+  #expect(resolved.services["com.apple.photoanalysisd"] == .unchanged)
+  #expect(resolved.services["com.apple.mediaanalysisd"] == .disabled)
   #expect(profile.system.services["com.example.service"] == .disabled)
   #expect(profile.system.settings["sessionRestore"] == true)
   #expect(profile.system.settings["automaticOSUpdates"] == false)

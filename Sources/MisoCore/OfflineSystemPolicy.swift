@@ -21,6 +21,8 @@ enum OfflineSystemPolicy {
     let services: [Service]
     let preferences: [Preference]
     let spotlightPaths: [String]
+    var target: MacOSRelease?
+    var featureMatches: [SystemServiceRules.Match]?
     var runtimeVerified = false
   }
 
@@ -34,11 +36,21 @@ enum OfflineSystemPolicy {
     configureDataSpotlight: (Bool) throws -> Void
   ) throws -> Receipt {
     try policy.validate()
+    let target = try SystemServiceRules.target(system: system, required: !policy.features.isEmpty)
+    let resolution = try SystemServiceRules.resolve(policy, release: target)
     var inventory = try inventory(system: system, data: data, uid: account.uid)
     inventory.merge(additionalServices) { $0.union($1) }
+    for label in resolution.requiredServices.sorted() where inventory[label, default: []].isEmpty {
+      throw MisoError.invalid("Version-matched system service is missing: \(label)")
+    }
+    try verifyInheritedServices(policy, resolution: resolution, data: data, uid: account.uid)
+    for match in resolution.matches {
+      BuildProgress.write(
+        "System feature \(match.feature): \(match.status) (\(match.scope ?? "no matching rule"))")
+    }
     var services: [Service] = []
     var overrides: [String: [String: Bool]] = [:]
-    for (label, state) in policy.resolvedServices.sorted(by: { $0.key < $1.key }) {
+    for (label, state) in resolution.services.sorted(by: { $0.key < $1.key }) {
       try cancellation?.check()
       let domains = (inventory[label] ?? []).sorted()
       let status =
@@ -116,10 +128,40 @@ enum OfflineSystemPolicy {
     }
     let receipt = Receipt(
       policy: policy, uid: account.uid, services: services, preferences: preferences,
-      spotlightPaths: spotlightPaths)
+      spotlightPaths: spotlightPaths, target: target, featureMatches: resolution.matches)
     try data.write(
       receiptPath, data: JSON.encode(receipt), uid: systemOwner.uid, gid: systemOwner.gid)
     return receipt
+  }
+
+  private static func verifyInheritedServices(
+    _ policy: SystemPolicy, resolution: SystemServiceRules.Resolution, data: GuestVolume,
+    uid: UInt32
+  ) throws {
+    guard !policy.features.isEmpty, try data.contains(receiptPath) else { return }
+    let parent = try JSON.read(Receipt.self, from: data.path(receiptPath), limit: 1 << 20)
+    for (feature, state) in policy.features
+    where state != .unchanged && parent.policy.features[feature] != nil {
+      let labels =
+        parent.featureMatches?.first { $0.feature == feature }?.services
+        ?? SystemServiceCatalog.features[feature, default: []]
+      for label in labels where resolution.services[label] == nil {
+        guard let previous = parent.services.first(where: { $0.label == label }),
+          previous.status == "configured", previous.state != .unchanged
+        else { continue }
+        for domain in previous.domains where domain == "system" || domain == "gui/\(uid)" {
+          let suffix = domain == "system" ? "" : ".\(uid)"
+          let path = "private/var/db/com.apple.xpc.launchd/disabled\(suffix).plist"
+          if try data.contains(path),
+            try data.plist(path)[label] as? Bool == (previous.state == .disabled)
+          {
+            throw MisoError.invalid(
+              "Inherited service \(label) has no applicable rule; use an accepted Base parent or explicitly configure this service"
+            )
+          }
+        }
+      }
+    }
   }
 
   static func configureSpotlight(

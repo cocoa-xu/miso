@@ -13,6 +13,13 @@ public enum SystemPolicyVerification {
       OfflineSystemPolicy.Receipt.self,
       from: URL(fileURLWithPath: "/" + OfflineSystemPolicy.receiptPath), limit: 1 << 20)
     try policy.policy.validate()
+    if let target = policy.target {
+      let current = try SystemServiceRules.target(
+        system: GuestVolume(URL(fileURLWithPath: "/")), required: true)
+      guard current == target else {
+        throw MisoError.invalid("System policy was resolved for a different macOS version or build")
+      }
+    }
     let journal = try ExecutionJournal(
       output: output, operation: "verify-system-policy", cancellation: cancellation)
     return try journal.perform {

@@ -1,5 +1,5 @@
 enum SystemServiceCatalog {
-  static let features: [String: [String]] = [
+  private static let existingFeatures: [String: [String]] = [
     "advertising": [
       "com.apple.ap.adprivacyd", "com.apple.ap.promotedcontentd", "com.apple.tipsd",
       "com.apple.ndoagent", "com.apple.amsengagementd",
@@ -63,4 +63,37 @@ enum SystemServiceCatalog {
       "com.apple.sociallayerd", "com.apple.studentd",
     ],
   ]
+
+  private static let cloudFeatures: [String: [String]] = [
+    "bluetooth": [
+      "com.apple.BlueTool", "com.apple.bluetoothd", "com.apple.BluetoothUIService",
+      "com.apple.bluetoothUIServer", "com.apple.bluetoothaudiod", "com.apple.bluetoothuserd",
+    ],
+    "wifi": [
+      "com.apple.airportd", "com.apple.wifiFirmwareLoader", "com.apple.wifip2pd",
+      "com.apple.wifivelocityd", "com.apple.AirPortBaseStationAgent", "com.apple.wifi.WiFiAgent",
+    ],
+    "desktopWidgets": ["com.apple.chronod"],
+    "spotlightUI": ["com.apple.Spotlight"],
+  ]
+
+  static let features = existingFeatures.merging(cloudFeatures) { _, new in new }
+
+  static let rules: [String: [SystemServiceRules.Rule]] = {
+    var result = existingFeatures.mapValues { labels in
+      [15, 26, 27].map { major in
+        SystemServiceRules.Rule(scope: .major(major), action: .services(labels))
+      }
+    }
+    for (feature, labels) in cloudFeatures {
+      result[feature] = [
+        SystemServiceRules.Rule(
+          scope: .build(26, 7, 3, "25G342"),
+          action: feature == "bluetooth"
+            ? .skip("Bluetooth audio dependencies must remain available to CoreAudio")
+            : .services(labels, requirePresence: true))
+      ]
+    }
+    return result
+  }()
 }

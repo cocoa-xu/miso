@@ -131,7 +131,7 @@ public enum ImageOptimization {
               name: "policy-preboot", readOnly: true)
             let account = try BaseImageStage.Account(username, data: data)
             let services =
-              try policy.resolvedServices.isEmpty
+              try (policy.features.isEmpty && policy.services.isEmpty)
               ? [:]
               : OfflineSystemPolicy.cryptexInventory(
                 preboot: preboot, uid: account.uid, journal: journal)
