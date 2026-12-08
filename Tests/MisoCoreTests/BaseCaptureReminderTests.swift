@@ -180,3 +180,14 @@ func goldenGate272CaptureReminderRejectsPreviousImplementation(version: String, 
     #expect(throws: (any Error).self) { try policy.validate(target: other) }
   }
 }
+
+@Test func goldenGate273RCCaptureReminderRequiresMatchingImplementation() throws {
+  let target = MacOSRelease(version: "27.3", build: "26C60")
+  let policy = capturePolicy(
+    hash: "08afd711948cadadbb10937c247d5834f02b804dd27adfc95daad61583298ed7")
+  try policy.validate(target: target, now: captureExpiry.addingTimeInterval(-1))
+  #expect(throws: (any Error).self) {
+    try policy.validate(
+      target: .init(version: "27.3", build: "26C5035r"), now: captureExpiry.addingTimeInterval(-1))
+  }
+}

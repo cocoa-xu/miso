@@ -69,6 +69,13 @@ enum OfflineSessionState {
         tccdSHA256: "e189a80adb0e3635527dd30c56fb136a2fe0d70fc4a720c26b263ef112329d6e",
         schemaSHA256: "774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38",
         schemaVersion: 37, versionNumber: 453_181_440, buildNumber: 54_687_090)
+    case MacOSRelease(version: "27.3", build: "26C60"):
+      return Profile(
+        target: target,
+        loginSHA256: "9353f497a2449558f065aff2b5c2dc327dd9ca2b484932ade8d4abb800b46eb6",
+        tccdSHA256: "35b82170a4d00715ae0489d8e4dcf27052d42fef484189e4839e55cf97314561",
+        schemaSHA256: "774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38",
+        schemaVersion: 37, versionNumber: 453_181_440, buildNumber: 54_658_944)
     default:
       throw MisoError.unsupported("Session state needs an exact macOS 27 profile")
     }

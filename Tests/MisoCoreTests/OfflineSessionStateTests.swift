@@ -156,6 +156,14 @@ func goldenGate272SessionUsesItsOwnSchemaAndVersionStamps(
   }
 }
 
+@Test func goldenGate273RCSessionUsesReleaseBuildStamp() throws {
+  let profile = try #require(
+    try OfflineSessionState.profile(for: .init(version: "27.3", build: "26C60")))
+  #expect(profile.versionNumber == (27 << 24) | (3 << 16))
+  #expect(profile.buildNumber == (26 << 21) | (2 << 16) | (60 << 5))
+  #expect(profile.schemaVersion == 37)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MISO_SESSION_SYSTEM"] != nil))
 func nativeSessionSchemaPreservesScreenSharingThroughBaseSeeding() throws {
   let system = URL(

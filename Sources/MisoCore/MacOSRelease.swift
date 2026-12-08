@@ -153,6 +153,11 @@ public struct RestoreProfile: Codable, Equatable, Sendable {
       commandLineTools: .init(
         product: "082-83364", version: "27.0.0.0.1788430756", sdk: "MacOSX27.0.sdk")),
     Self(
+      release: .init(version: "27.3", build: "26C60"), family: .goldenGate,
+      ipswSHA256: "607bfa81fdb8879ce7ce4ce434bbf150ae3a5c6807e06c40c1ee2cf1d54cc5a2",
+      commandLineTools: .init(
+        product: "082-83364", version: "27.0.0.0.1788430756", sdk: "MacOSX27.0.sdk")),
+    Self(
       release: .init(version: "26.6.1", build: "25G76"), family: .tahoe,
       ipswSHA256: "ebea9fbe4afd84eed0a4f9673b75cd0f46e15576e01615026368b6e5f1af0f03",
       commandLineTools: .init(

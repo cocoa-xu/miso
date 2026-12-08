@@ -26,12 +26,15 @@ enum BaseCaptureReminder {
       let goldenGate273 =
         target == MacOSRelease(version: "27.3", build: "26C5035r")
         && replaydSHA256 == "cd97f7440c3d2cf2b91d3131eda1499ec48fa7512686ebbbcc38b7acd976368f"
+      let goldenGate273RC =
+        target == MacOSRelease(version: "27.3", build: "26C60")
+        && replaydSHA256 == "08afd711948cadadbb10937c247d5834f02b804dd27adfc95daad61583298ed7"
       let sequoia =
         target == MacOSRelease(version: "15.6.1", build: "24G90")
         && replaydSHA256 == "3013d862c3b03ba286a0354321170f12abc1d8d07cff496cfcf41e585fc03f6c"
       guard schemaVersion == 1,
         try MacOSVersion(target.version).major == 26 || goldenGate || goldenGate272 || goldenGate273
-          || sequoia
+          || goldenGate273RC || sequoia
       else {
         throw MisoError.unsupported("Screen capture reminder policy requires a reviewed profile")
       }
