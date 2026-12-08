@@ -172,3 +172,15 @@ import Testing
     try data.plist("private/var/db/com.apple.xpc.launchd/disabled.\(user).plist")[
       "com.apple.chronod"] as? Bool == false)
 }
+
+@Test func goldenGateRCLeavesTheWidgetControlIntentProviderAvailable() throws {
+  let policy = SystemPolicy.slim
+  let selected = try SystemServiceRules.resolve(
+    policy, release: .init(version: "27.3", build: "26C60"))
+  let fallback = try SystemServiceRules.resolve(
+    policy, release: .init(version: "27.3", build: "26C61"))
+  #expect(selected.matches.first { $0.feature == "siri" }?.scope == "build:27.3.0/26C60")
+  #expect(selected.services["com.apple.siriactionsd"] == nil)
+  #expect(fallback.services["com.apple.siriactionsd"] == .disabled)
+  #expect(selected.services == fallback.services.filter { $0.key != "com.apple.siriactionsd" })
+}

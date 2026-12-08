@@ -1,15 +1,17 @@
 enum SystemServiceCatalog {
+  private static let siriServices = [
+    "com.apple.siriappintentsd", "com.apple.assistant_service", "com.apple.assistantd",
+    "com.apple.SiriTTSTrainingAgent", "com.apple.sirittsd",
+    "com.apple.siriinferenced", "com.apple.siriknowledged", "com.apple.assistant_cdmd",
+    "com.apple.parsecd", "com.apple.parsec-fbf", "com.apple.siriactionsd",
+  ]
+
   private static let existingFeatures: [String: [String]] = [
     "advertising": [
       "com.apple.ap.adprivacyd", "com.apple.ap.promotedcontentd", "com.apple.tipsd",
       "com.apple.ndoagent", "com.apple.amsengagementd",
     ],
-    "siri": [
-      "com.apple.siriappintentsd", "com.apple.assistant_service", "com.apple.assistantd",
-      "com.apple.SiriTTSTrainingAgent", "com.apple.sirittsd",
-      "com.apple.siriinferenced", "com.apple.siriknowledged", "com.apple.assistant_cdmd",
-      "com.apple.parsecd", "com.apple.parsec-fbf", "com.apple.siriactionsd",
-    ],
+    "siri": siriServices,
     "appleIntelligence": [
       "com.apple.generativeexperiencesd", "com.apple.privatecloudcomputed",
       "com.apple.modelcatalogd", "com.apple.ModelCatalogAgent", "com.apple.modelmanagerd",
@@ -85,6 +87,10 @@ enum SystemServiceCatalog {
         SystemServiceRules.Rule(scope: .major(major), action: .services(labels))
       }
     }
+    result["siri", default: []].append(
+      .init(
+        scope: .build(27, 3, 0, "26C60"),
+        action: .services(siriServices.filter { $0 != "com.apple.siriactionsd" })))
     for (feature, labels) in cloudFeatures {
       result[feature] = [
         SystemServiceRules.Rule(

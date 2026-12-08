@@ -59,6 +59,11 @@ from different specificity levels are not combined. An explicit skip at a more
 specific level stops fallback. Duplicate matching rules at the winning level fail.
 Version components are numeric; `26.7` and `26.7.0` describe the same release.
 
+On macOS 27.3 build 26C60, the Siri rule leaves `com.apple.siriactionsd` at
+the system default. Its VoiceShortcuts XPC service supplies intent references
+to WidgetKit controls, including Screenshot, dark mode, and Stage Manager.
+The rest of the Siri service group follows the requested policy.
+
 Existing feature groups have major-level rules for macOS 15, 26 and 27. The four
 new cloud groups above are limited to macOS 26.7.3 build 25G342, including an explicit
 Bluetooth skip rule. Other builds skip
