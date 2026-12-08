@@ -72,9 +72,20 @@ public enum BaseTapInputs {
         kind: $0.kind, mode: $0.mode, bytes: $0.bytes, sha256: $0.sha256, link: $0.link)
     }.sorted { $0.path < $1.path }
     guard result.first?.path == ".", result.first?.kind == "directory",
-      result.allSatisfy({ $0.kind != "symlink" }),
       result.contains(where: { $0.path == ".git/HEAD" && $0.kind == "file" })
-    else { throw MisoError.invalid("Expected a symlink-free tap checkout snapshot") }
+    else { throw MisoError.invalid("Expected a tap checkout snapshot with Git metadata") }
+    let files = Set(result.filter { $0.kind == "file" }.map(\.path))
+    for entry in result where entry.kind == "symlink" {
+      guard
+        entry.path.range(
+          of: #"\AAliases/[a-zA-Z0-9][a-zA-Z0-9@+_.-]*\z"#, options: .regularExpression) != nil,
+        let link = entry.link,
+        link.range(
+          of: #"\A\.\./Formula/[a-zA-Z0-9][a-zA-Z0-9@+_.-]*\.rb\z"#, options: .regularExpression)
+          != nil,
+        files.contains(String(link.dropFirst(3)))
+      else { throw MisoError.invalid("Unsupported link in tap checkout: \(entry.path)") }
+    }
     return result
   }
 

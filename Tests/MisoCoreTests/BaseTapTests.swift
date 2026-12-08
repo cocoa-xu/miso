@@ -52,6 +52,17 @@ private func tapFixture(
   #expect(throws: (any Error).self) {
     try BaseTapInputs.subtree([directory, head, link], path: "checkout")
   }
+  let alias = BaseInputArchive.Entry(
+    path: "checkout/Aliases/bktest", kind: "symlink", mode: 0o755, bytes: nil, sha256: nil,
+    link: "../Formula/bktec.rb")
+  let formula = BaseInputArchive.Entry(
+    path: "checkout/Formula/bktec.rb", kind: "file", mode: 0o644, bytes: 1,
+    sha256: tapRecord.sha256, link: nil)
+  let checkout = try BaseTapInputs.subtree([directory, head, alias, formula], path: "checkout")
+  #expect(checkout.contains { $0.path == "Aliases/bktest" && $0.link == "../Formula/bktec.rb" })
+  #expect(throws: (any Error).self) {
+    try BaseTapInputs.subtree([directory, head, alias], path: "checkout")
+  }
 }
 
 @Test func tapCachePathsBindAccountAndDigestName() throws {
