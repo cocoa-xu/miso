@@ -61,6 +61,8 @@ private func gcmPlan(version: String = "2.9.1") -> BaseGCMInputs.Plan {
 @Test func credentialManagerCaskRegistrationBindsIdentityWithoutRunningInstaller() throws {
   let revision = String(repeating: "b", count: 40)
   let program = try BaseGCM.registrationProgram(gcmPlan(), tapRevision: revision, username: "admin")
+  #expect(program.contains("from_json: metadata, path: file, api_fallback: false"))
+  #expect(program.contains("/Users/admin/base-inputs/git-credential-manager.json"))
   #expect(program.contains("c.sha256.to_s == '" + gcmPlan().package.sha256))
   #expect(program.contains("c.version.to_s == '2.9.1'"))
   #expect(!program.contains(".install"))

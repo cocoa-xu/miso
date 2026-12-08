@@ -33,9 +33,9 @@ public enum BaseGCM {
       let root = try BaseExecutionView.prepare(image: image, target: target, journal: journal)
       let paths = [BaseGCMPackage.prefix, "opt/homebrew/Caskroom/git-credential-manager"]
       let receipt = "private/var/db/receipts/" + BaseGCMPackage.identifier
-      let recipePath = "Users/\(username)/base-inputs/git-credential-manager.rb"
+      let metadataPath = "Users/\(username)/base-inputs/git-credential-manager.json"
       let files = [
-        receipt + ".plist", receipt + ".bom", recipePath, "Users/\(username)/.gitconfig",
+        receipt + ".plist", receipt + ".bom", metadataPath, "Users/\(username)/.gitconfig",
       ]
       var identity: [UInt32] = []
       var fileRecords: [ImageBundle.FileRecord] = []
@@ -44,7 +44,7 @@ public enum BaseGCM {
       ) { guest in
         identity = [guest.account.uid, guest.account.gid]
         try guest.verifyControls(target: target)
-        for path in paths + [receipt + ".plist", receipt + ".bom", recipePath] {
+        for path in paths + [receipt + ".plist", receipt + ".bom", metadataPath] {
           guard !(try guest.data.contains(path)) else {
             throw MisoError.invalid("Credential manager destination already exists: \(path)")
           }
@@ -73,8 +73,8 @@ public enum BaseGCM {
         try guest.data.makeDirectories(
           "Users/\(username)/base-inputs", uid: guest.account.uid, gid: guest.account.gid)
         try guest.data.write(
-          recipePath,
-          data: SafeFile.read(GuestVolume(inputs).path(plan.recipe.path), limit: 1 << 20),
+          metadataPath,
+          data: SafeFile.read(GuestVolume(inputs).path(plan.metadata.path), limit: 1 << 20),
           uid: guest.account.uid, gid: guest.account.gid, mode: 0o444)
         _ = try guest.run(
           "gcm-cask-register",
@@ -265,8 +265,10 @@ public enum BaseGCM {
       tapRevision.range(of: #"\A[0-9a-f]{40}\z"#, options: .regularExpression) != nil
     else { throw MisoError.invalid("Invalid credential manager cask identity") }
     return """
-      require 'cask/cask_loader'; require 'cask/installer'; require 'cask/tab'
-      c = Cask::CaskLoader.load(Pathname('/Users/\(username)/base-inputs/git-credential-manager.rb'))
+      require 'json'; require 'cask/cask_loader'; require 'cask/installer'; require 'cask/tab'
+      file = Pathname('/Users/\(username)/base-inputs/git-credential-manager.json')
+      metadata = JSON.parse(file.read)
+      c = Cask::CaskLoader::FromAPILoader.new('git-credential-manager', from_json: metadata, path: file, api_fallback: false).load(config: nil)
       raise 'Wrong cask identity' unless c.token == 'git-credential-manager' && c.version.to_s == '\(plan.version)' && c.sha256.to_s == '\(plan.package.sha256)'
       c.staged_path.mkpath
       i = Cask::Installer.new(c); i.send(:save_caskfile); i.send(:save_config_file)
