@@ -87,10 +87,14 @@ enum SystemServiceCatalog {
         SystemServiceRules.Rule(scope: .major(major), action: .services(labels))
       }
     }
-    result["siri", default: []].append(
-      .init(
-        scope: .build(27, 3, 0, "26C60"),
-        action: .services(siriServices.filter { $0 != "com.apple.siriactionsd" })))
+    let controlIntentBuilds: [SystemServiceRules.Scope] = [
+      .build(27, 0, 0, "26A428"), .build(27, 0, 1, "26A434"),
+      .build(27, 2, 0, "26B123"), .build(27, 3, 0, "26C60"),
+    ]
+    let siriWithoutControlIntents = siriServices.filter { $0 != "com.apple.siriactionsd" }
+    result["siri", default: []] += controlIntentBuilds.map {
+      SystemServiceRules.Rule(scope: $0, action: .services(siriWithoutControlIntents))
+    }
     for (feature, labels) in cloudFeatures {
       result[feature] = [
         SystemServiceRules.Rule(
