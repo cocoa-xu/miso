@@ -173,13 +173,18 @@ import Testing
       "com.apple.chronod"] as? Bool == false)
 }
 
-@Test func goldenGateRCLeavesTheWidgetControlIntentProviderAvailable() throws {
+@Test(arguments: [
+  ("27.0", "26A428", "27.0.0"), ("27.0.1", "26A434", "27.0.1"),
+  ("27.2", "26B123", "27.2.0"), ("27.3", "26C60", "27.3.0"),
+])
+func goldenGateBuildLeavesTheWidgetControlIntentProviderAvailable(
+  version: String, build: String, normalized: String
+) throws {
   let policy = SystemPolicy.slim
-  let selected = try SystemServiceRules.resolve(
-    policy, release: .init(version: "27.3", build: "26C60"))
+  let selected = try SystemServiceRules.resolve(policy, release: .init(version: version, build: build))
   let fallback = try SystemServiceRules.resolve(
-    policy, release: .init(version: "27.3", build: "26C61"))
-  #expect(selected.matches.first { $0.feature == "siri" }?.scope == "build:27.3.0/26C60")
+    policy, release: .init(version: version, build: "unqualified"))
+  #expect(selected.matches.first { $0.feature == "siri" }?.scope == "build:\(normalized)/\(build)")
   #expect(selected.services["com.apple.siriactionsd"] == nil)
   #expect(fallback.services["com.apple.siriactionsd"] == .disabled)
   #expect(selected.services == fallback.services.filter { $0.key != "com.apple.siriactionsd" })
