@@ -106,3 +106,30 @@ private func fixture(in directory: TemporaryDirectory) throws -> (
     try FileManager.default.contentsOfDirectory(atPath: other.appendingPathComponent("opt").path)
       .isEmpty)
 }
+
+@Test func guestBootstrapProbesCanReadButCannotRefreshGitMetadata() throws {
+  let directory = try TemporaryDirectory()
+  defer { directory.remove() }
+  let prefix = directory.url.appendingPathComponent("homebrew")
+  let git = prefix.appendingPathComponent(".git")
+  try FileManager.default.createDirectory(at: git, withIntermediateDirectories: true)
+  try Data("pinned".utf8).write(to: git.appendingPathComponent("index"))
+  let before = try BaseInputArchive.inventory(prefix)
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+  process.arguments = [
+    "-D", "PREFIX=\(prefix.path)", "-D", "DATA_PREFIX=\(prefix.resolvingSymlinksInPath().path)",
+    "-p", BaseGuestBootstrap.probeSandbox, "/bin/sh", "-ec",
+    """
+    test "$(cat "$1/.git/index")" = pinned
+    if mkdir "$1/.git/describe-cache" 2>/dev/null; then exit 1; fi
+    if (echo refreshed >"$1/.git/index") 2>/dev/null; then exit 1; fi
+    echo verified >"$2"
+    """, "probe", prefix.path, directory.url.appendingPathComponent("result").path,
+  ]
+  try process.run()
+  process.waitUntilExit()
+  #expect(process.terminationStatus == 0)
+  #expect(try BaseInputArchive.inventory(prefix) == before)
+  #expect(try String(contentsOf: directory.url.appendingPathComponent("result"), encoding: .utf8) == "verified\n")
+}

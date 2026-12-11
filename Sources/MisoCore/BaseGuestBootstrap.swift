@@ -2,6 +2,13 @@ import Darwin
 import Foundation
 
 public enum BaseGuestBootstrap {
+  static let probeSandbox = """
+    (version 1)
+    (allow default)
+    (deny network*)
+    (deny file-write* (subpath (param "PREFIX")) (subpath (param "DATA_PREFIX")))
+    """
+
   public struct Receipt: Encodable {
     let target: MacOSRelease
     let stagingJournalSHA256: String
@@ -100,7 +107,8 @@ public enum BaseGuestBootstrap {
             "HOME=/Users/\(username)", "USER=\(username)", "LOGNAME=\(username)",
             "GIT_OPTIONAL_LOCKS=0",
             "PATH=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
-            "/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)",
+            "/usr/bin/sandbox-exec", "-D", "PREFIX=/opt/homebrew", "-D", "DATA_PREFIX=\(prefix.path)",
+            "-p", probeSandbox,
           ] + arguments)
       }
       let executable = "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby"
@@ -115,11 +123,20 @@ public enum BaseGuestBootstrap {
         "homebrew-version", GuestExecution.brewArguments(["--version"], username: username))
       let installed = try guest(
         "homebrew-prefix", GuestExecution.brewArguments(["--prefix"], username: username))
-      guard version == ruby.runtime, denial == "network-denied", brew.hasPrefix("Homebrew "),
-        installed == "/opt/homebrew",
-        try BaseInputArchive.inventory(prefix, cancellation: journal.cancellation)
-          == payload.entries
-      else { throw MisoError.invalid("Installed guest bootstrap verification failed") }
+      guard version == ruby.runtime else {
+        throw MisoError.invalid("Unexpected portable Ruby version: \(version)")
+      }
+      guard denial == "network-denied" else {
+        throw MisoError.invalid("Portable Ruby did not report the expected network denial")
+      }
+      guard brew.hasPrefix("Homebrew ") else {
+        throw MisoError.invalid("Homebrew did not report its version")
+      }
+      guard installed == "/opt/homebrew" else {
+        throw MisoError.invalid("Unexpected Homebrew prefix: \(installed)")
+      }
+      guard try BaseInputArchive.inventory(prefix, cancellation: journal.cancellation) == payload.entries
+      else { throw MisoError.invalid("The guest bootstrap inventory changed during verification") }
       try BaseFileTree.requireOwnership(
         prefix, entries: payload.entries, uid: account.uid, gid: account.gid)
       return Receipt(
