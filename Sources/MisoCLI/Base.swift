@@ -229,7 +229,7 @@ struct Base: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
       commandName: "gcm",
       abstract: "Install a verified credential manager package and offline Git configuration.",
-      subcommands: [Resolve.self, Verify.self, Inspect.self, Install.self])
+      subcommands: [Resolve.self, Verify.self, Inspect.self, Install.self, InstallGuest.self])
 
     struct Resolve: AsyncParsableCommand {
       static let configuration = CommandConfiguration(
@@ -293,6 +293,24 @@ struct Base: AsyncParsableCommand {
             source: fileURL(source), plan: fileURL(inputs.plan),
             inputs: fileURL(inputs.inputs), output: fileURL(output), username: username,
             cancellation: cancellation.token))
+      }
+    }
+
+    struct InstallGuest: ParsableCommand {
+      static let configuration = CommandConfiguration(
+        abstract: "Install the verified GCM payload in a booted guest without running installer scripts.")
+      @OptionGroup var inputs: Inputs
+      @Option var planSha256: String
+      @Option var output: String
+      @Option var username = "admin"
+
+      func run() throws {
+        let cancellation = try CancellationScope()
+        defer { withExtendedLifetime(cancellation) {} }
+        try printJSON(
+          BaseGuestGCM.install(
+            plan: fileURL(inputs.plan), planSHA256: planSha256, inputs: fileURL(inputs.inputs),
+            output: fileURL(output), username: username, cancellation: cancellation.token))
       }
     }
   }

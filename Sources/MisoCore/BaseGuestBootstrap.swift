@@ -80,48 +80,29 @@ public enum BaseGuestBootstrap {
     let journal = try ExecutionJournal(
       output: output, operation: "guest-base-bootstrap", cancellation: cancellation)
     return try journal.perform {
-      func text(_ name: String, _ executable: String, _ arguments: [String]) throws -> String {
-        let log = try journal.run(
-          name, NativeCommand(executable, arguments: arguments, timeout: 120))
-        return String(decoding: try SafeFile.read(log, limit: 64 << 10), as: UTF8.self)
-          .trimmingCharacters(in: .whitespacesAndNewlines)
-      }
-      let model = try text("hardware-model", "/usr/sbin/sysctl", ["-n", "hw.model"])
-      let virtualized = try text(
-        "virtual-machine", "/usr/sbin/sysctl", ["-n", "kern.hv_vmm_present"])
-      let session = try text("boot-session", "/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"])
-      guard model.range(of: #"\AVirtualMac[0-9]+,[0-9]+\z"#, options: .regularExpression) != nil,
-        virtualized == "1", UUID(uuidString: session) != nil
-      else { throw MisoError.invalid("Expected a booted virtual Mac") }
-      let data = try GuestVolume(URL(fileURLWithPath: "/System/Volumes/Data"))
-      let account = try BaseImageStage.Account(username, data: data)
+      let guest = try BootedBaseGuest(username: username, journal: journal)
+      let data = guest.data
+      let account = guest.account
       let prefix = try publish(
         payload, data: data, uid: account.uid, gid: account.gid, cancellation: journal.cancellation)
       try data.makeDirectories(
         "Users/\(username)/Library/Caches/Homebrew/Logs", uid: account.uid, gid: account.gid)
-      func guest(_ name: String, _ arguments: [String]) throws -> String {
-        try text(
-          name, "/usr/bin/sudo",
-          [
-            "-n", "-H", "-u", username, "/usr/bin/env", "-i",
-            "HOME=/Users/\(username)", "USER=\(username)", "LOGNAME=\(username)",
-            "GIT_OPTIONAL_LOCKS=0",
-            "PATH=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
-            "/usr/bin/sandbox-exec", "-D", "PREFIX=/opt/homebrew", "-D", "DATA_PREFIX=\(prefix.path)",
-            "-p", probeSandbox,
-          ] + arguments)
+      func probe(_ name: String, _ arguments: [String]) throws -> String {
+        try guest.run(name, arguments, sandbox: [
+          "-D", "PREFIX=/opt/homebrew", "-D", "DATA_PREFIX=\(prefix.path)", "-p", probeSandbox,
+        ])
       }
       let executable = "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby"
-      let version = try guest("portable-ruby-version", [executable, "-e", "print RUBY_VERSION"])
-      let denial = try guest(
+      let version = try probe("portable-ruby-version", [executable, "-e", "print RUBY_VERSION"])
+      let denial = try probe(
         "network-denial",
         [
           executable, "-rsocket", "-e",
           "begin; TCPSocket.new('127.0.0.1', 9); exit 2; rescue Errno::EPERM, Errno::EACCES; puts 'network-denied'; end",
         ])
-      let brew = try guest(
+      let brew = try probe(
         "homebrew-version", GuestExecution.brewArguments(["--version"], username: username))
-      let installed = try guest(
+      let installed = try probe(
         "homebrew-prefix", GuestExecution.brewArguments(["--prefix"], username: username))
       guard version == ruby.runtime else {
         throw MisoError.invalid("Unexpected portable Ruby version: \(version)")
@@ -141,7 +122,7 @@ public enum BaseGuestBootstrap {
         prefix, entries: payload.entries, uid: account.uid, gid: account.gid)
       return Receipt(
         target: target, stagingJournalSHA256: stagingJournalSHA256, stagedPayload: payload.receipt,
-        bootSession: session, homebrewVersion: brew, portableRubyVersion: version, prefix: installed
+        bootSession: guest.bootSession, homebrewVersion: brew, portableRubyVersion: version, prefix: installed
       )
     }
   }

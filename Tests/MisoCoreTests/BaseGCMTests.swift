@@ -42,6 +42,36 @@ private func gcmPlan(version: String = "2.9.1") -> BaseGCMInputs.Plan {
   #expect(throws: (any Error).self) { try BaseGCMPackage.parseBOM(binary) }
 }
 
+@Test func credentialManagerConfigurationRequiresExactGitAndLFSReadbacks() throws {
+  let expected = "/usr/local/share/gcm-core/git-credential-manager"
+  var invoked: [String] = []
+  try BaseGCM.configure { name, arguments, codes in
+    invoked.append(name)
+    switch name {
+    case "gcm-git-helper-before":
+      #expect(codes == [1])
+      return ""
+    case "gcm-git-helper-readback":
+      #expect(arguments.suffix(3) == ["--null", "--get-all", "credential.helper"])
+      return "\0" + expected + "\0"
+    case "gcm-git-azure-readback": return "true"
+    case "gcm-git-lfs-readback":
+      let values = [
+        "filter.lfs.clean": "git-lfs clean -- %f", "filter.lfs.smudge": "git-lfs smudge -- %f",
+        "filter.lfs.process": "git-lfs filter-process", "filter.lfs.required": "true",
+      ]
+      return try #require(arguments.last.flatMap { values[$0] })
+    default: return ""
+    }
+  }
+  #expect(invoked.filter { $0 == "gcm-git-configure" }.count == 3)
+  #expect(invoked.contains("gcm-git-lfs-configure"))
+  #expect(invoked.filter { $0 == "gcm-git-lfs-readback" }.count == 4)
+  #expect(throws: MisoError.self) {
+    try BaseGCM.configure { _, _, _ in "existing helper" }
+  }
+}
+
 @Test func credentialManagerPackageIdentityCannotChangeNamespace() throws {
   let xml = """
     <pkg-info identifier="com.microsoft.gitcredentialmanager" version="2.9.1" install-location="/usr/local/share/gcm-core"/>

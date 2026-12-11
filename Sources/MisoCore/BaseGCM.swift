@@ -49,15 +49,7 @@ public enum BaseGCM {
             throw MisoError.invalid("Credential manager destination already exists: \(path)")
           }
         }
-        try directory("usr/local/share", data: guest.data)
-        try BaseFileTree.copy(
-          prepared.payload, to: guest.data.path(BaseGCMPackage.prefix),
-          entries: prepared.inventory, uid: 0, gid: 0, cancellation: journal.cancellation)
-        try directory("usr/local/bin", data: guest.data)
-        let link = try guest.data.path("usr/local/bin/git-credential-manager")
-        guard symlink("/" + BaseGCMPackage.prefix + "/git-credential-manager", link.path) == 0,
-          lchown(link.path, 0, 0) == 0, lchmod(link.path, 0o755) == 0
-        else { throw MisoError.system("Create credential manager link", errno) }
+        try installPayload(prepared, data: guest.data, cancellation: journal.cancellation)
         try directory("private/var/db/receipts", data: guest.data)
         try guest.data.mergePlist(
           receipt + ".plist",
@@ -69,28 +61,12 @@ public enum BaseGCM {
           ])
         try guest.data.write(receipt + ".bom", data: SafeFile.read(prepared.bom, limit: 16 << 20))
         try verifyReceipt(plan, data: guest.data, journal: journal)
-        try configure(guest)
-        try guest.data.makeDirectories(
-          "Users/\(username)/base-inputs", uid: guest.account.uid, gid: guest.account.gid)
-        try guest.data.write(
-          metadataPath,
-          data: SafeFile.read(GuestVolume(inputs).path(plan.metadata.path), limit: 1 << 20),
-          uid: guest.account.uid, gid: guest.account.gid, mode: 0o444)
-        _ = try guest.run(
-          "gcm-cask-register",
-          arguments: GuestExecution.brewArguments(
-            [
-              "ruby", "-e",
-              registrationProgram(plan, tapRevision: metadata.tapRevision, username: username),
-            ], username: username), capability: .base)
-        let casks = try guest.run(
-          "gcm-cask-list",
-          arguments: GuestExecution.brewArguments(
-            [
-              "list", "--cask", "--versions", "git-credential-manager",
-            ], username: username), capability: .base)
-        guard casks == "git-credential-manager " + plan.version else {
-          throw MisoError.invalid("Credential manager cask registration failed")
+        try configure { name, arguments, codes in
+          try guest.run(name, arguments: arguments, capability: .git, expectedExitCodes: codes)
+        }
+        try registerCask(plan, inputs: inputs, tapRevision: metadata.tapRevision, data: guest.data,
+          account: guest.account) { name, arguments in
+          try guest.run(name, arguments: arguments, capability: .base)
         }
         fileRecords = try files.map {
           try Artifacts.record(guest.data.path($0), relativeTo: guest.data.root)
@@ -147,6 +123,20 @@ public enum BaseGCM {
     }
   }
 
+  static func installPayload(
+    _ prepared: BaseGCMPackage.Prepared, data: GuestVolume, cancellation: CancellationToken?
+  ) throws {
+    try directory("usr/local/share", data: data)
+    try BaseFileTree.copy(
+      prepared.payload, to: data.path(BaseGCMPackage.prefix),
+      entries: prepared.inventory, uid: 0, gid: 0, cancellation: cancellation)
+    try directory("usr/local/bin", data: data)
+    let link = try data.path("usr/local/bin/git-credential-manager")
+    guard symlink("/" + BaseGCMPackage.prefix + "/git-credential-manager", link.path) == 0,
+      lchown(link.path, 0, 0) == 0, lchmod(link.path, 0o755) == 0
+    else { throw MisoError.system("Create credential manager link", errno) }
+  }
+
   private static func directory(_ relative: String, data: GuestVolume) throws {
     var current = ""
     for part in try SafeFile.relativePath(relative).split(separator: "/") {
@@ -182,7 +172,7 @@ public enum BaseGCM {
     }
   }
 
-  private static func verifyOwnership(
+  static func verifyOwnership(
     _ data: GuestVolume, inventory: [String: [BaseInputArchive.Entry]],
     files: [String], account: BaseImageStage.Account
   ) throws {
@@ -208,14 +198,44 @@ public enum BaseGCM {
     else { throw MisoError.invalid("Credential manager link differs") }
   }
 
-  private static func configure(_ guest: GuestExecution) throws {
+  static func registerCask(
+    _ plan: BaseGCMInputs.Plan, inputs: URL, tapRevision: String, data: GuestVolume,
+    account: BaseImageStage.Account, run: (String, [String]) throws -> String
+  ) throws {
+    let username = account.username
+    let metadataPath = "Users/\(username)/base-inputs/git-credential-manager.json"
+    try data.makeDirectories(
+      "Users/\(username)/base-inputs", uid: account.uid, gid: account.gid)
+    try data.write(
+      metadataPath,
+      data: SafeFile.read(GuestVolume(inputs).path(plan.metadata.path), limit: 1 << 20),
+      uid: account.uid, gid: account.gid, mode: 0o444)
+    _ = try run(
+      "gcm-cask-register",
+      GuestExecution.brewArguments(
+        [
+          "ruby", "-e",
+          registrationProgram(plan, tapRevision: tapRevision, username: username),
+        ], username: username))
+    let casks = try run(
+      "gcm-cask-list",
+      GuestExecution.brewArguments(
+        [
+          "list", "--cask", "--versions", "git-credential-manager",
+        ], username: username))
+    guard casks == "git-credential-manager " + plan.version else {
+      throw MisoError.invalid("Credential manager cask registration failed")
+    }
+  }
+
+  static func configure(_ run: (String, [String], Set<Int32>) throws -> String) throws {
     let git = [
       "/usr/bin/env", "GIT_CONFIG_NOSYSTEM=1", "/Library/Developer/CommandLineTools/usr/bin/git",
       "config", "--global",
     ]
-    let before = try guest.run(
-      "gcm-git-helper-before", arguments: git + ["--get-all", "credential.helper"],
-      capability: .git, expectedExitCodes: [1])
+    let before = try run(
+      "gcm-git-helper-before", git + ["--get-all", "credential.helper"],
+      [1])
     guard before.isEmpty else {
       throw MisoError.invalid("Credential manager requires an unconfigured user helper")
     }
@@ -224,23 +244,23 @@ public enum BaseGCM {
       ["--add", "credential.helper", "/" + BaseGCMPackage.prefix + "/git-credential-manager"],
       ["credential.https://dev.azure.com.useHttpPath", "true"],
     ] {
-      try guest.run("gcm-git-configure", arguments: git + arguments, capability: .git)
+      _ = try run("gcm-git-configure", git + arguments, [0])
     }
-    try guest.run(
+    _ = try run(
       "gcm-git-lfs-configure",
-      arguments: [
+      [
         "/usr/bin/env",
         "PATH=/Library/Developer/CommandLineTools/usr/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
         "/opt/homebrew/bin/git-lfs", "install",
-      ], capability: .git)
+      ], [0])
     guard
-      try guest.run(
-        "gcm-git-helper-readback", arguments: git + ["--null", "--get-all", "credential.helper"],
-        capability: .git)
+      try run(
+        "gcm-git-helper-readback", git + ["--null", "--get-all", "credential.helper"],
+        [0])
         == "\0/" + BaseGCMPackage.prefix + "/git-credential-manager\0",
-      try guest.run(
+      try run(
         "gcm-git-azure-readback",
-        arguments: git + ["--get", "credential.https://dev.azure.com.useHttpPath"], capability: .git
+        git + ["--get", "credential.https://dev.azure.com.useHttpPath"], [0]
       ) == "true"
     else { throw MisoError.invalid("Credential manager Git configuration differs") }
     for (key, value) in [
@@ -248,8 +268,8 @@ public enum BaseGCM {
       ("process", "git-lfs filter-process"), ("required", "true"),
     ] {
       guard
-        try guest.run(
-          "gcm-git-lfs-readback", arguments: git + ["--get", "filter.lfs." + key], capability: .git)
+        try run(
+          "gcm-git-lfs-readback", git + ["--get", "filter.lfs." + key], [0])
           == value
       else {
         throw MisoError.invalid("Git LFS configuration differs")
