@@ -1,11 +1,12 @@
+import Darwin
 import Foundation
 import Testing
 
 @testable import MisoCore
 
-@Test func stageVerifiedHomebrewPrefixWithoutRunningGuestTools() throws {
-  let directory = try TemporaryDirectory()
-  defer { directory.remove() }
+private func fixture(in directory: TemporaryDirectory) throws -> (
+  URL, BaseInputArchive.Receipt, Data, Data
+) {
   let source = directory.url.appendingPathComponent("source")
   let vendor = source.appendingPathComponent("brew/Library/Homebrew/vendor")
   try FileManager.default.createDirectory(at: vendor, withIntermediateDirectories: true)
@@ -28,11 +29,18 @@ import Testing
   try SafeFile.writeNew(JSON.encode(spec), to: specFile)
   let archive = directory.url.appendingPathComponent("archive")
   let pinned = try BaseInputArchive.create(specification: specFile, output: archive)
+  return (archive, pinned, tar, ruby)
+}
+
+@Test func stageVerifiedHomebrewPrefixWithoutRunningGuestTools() throws {
+  let directory = try TemporaryDirectory()
+  defer { directory.remove() }
+  let (archive, pinned, tar, ruby) = try fixture(in: directory)
   let output = directory.url.appendingPathComponent("stage")
   let receipt = try BaseBootstrap.stage(archive: archive, output: output)
   let prefix = output.appendingPathComponent("payload/opt/homebrew")
   let inventory = output.appendingPathComponent("bootstrap-payload.json")
-  #expect(receipt.target == target && receipt.archiveSHA256 == pinned.archiveSHA256)
+  #expect(receipt.target == pinned.target && receipt.archiveSHA256 == pinned.archiveSHA256)
   #expect(receipt.portableRubySHA256 == SafeFile.sha256(tar))
   #expect(receipt.inventorySHA256 == (try SafeFile.sha256(inventory)))
   #expect(
@@ -56,4 +64,45 @@ import Testing
   let changed = directory.url.appendingPathComponent("changed")
   #expect(throws: (any Error).self) { try BaseBootstrap.stage(archive: archive, output: changed) }
   #expect(!FileManager.default.fileExists(atPath: changed.appendingPathComponent("payload").path))
+}
+
+@Test func guestBootstrapPublishesOnlyThePinnedPrefix() throws {
+  let directory = try TemporaryDirectory()
+  defer { directory.remove() }
+  let (archive, _, _, _) = try fixture(in: directory)
+  let staged = directory.url.appendingPathComponent("staged")
+  let result = try BaseBootstrap.stage(archive: archive, output: staged)
+  let pin = try SafeFile.sha256(staged.appendingPathComponent("journal.json"))
+  let payload = try BaseGuestBootstrap.Payload.load(
+    staged, journalSHA256: pin, target: result.target)
+  #expect(throws: MisoError.self) {
+    try BaseGuestBootstrap.Payload.load(
+      staged, journalSHA256: String(repeating: "1", count: 64), target: result.target)
+  }
+  #expect(throws: MisoError.self) {
+    try BaseGuestBootstrap.Payload.load(
+      staged, journalSHA256: pin, target: .init(version: "26.6", build: "25G73"))
+  }
+  let root = directory.url.appendingPathComponent("data")
+  try SafeFile.makeDirectory(root)
+  let data = try GuestVolume(root)
+  let prefix = try BaseGuestBootstrap.publish(
+    payload, data: data, uid: getuid(), gid: getgid(), cancellation: nil)
+  #expect(try BaseInputArchive.inventory(prefix) == payload.entries)
+  #expect(throws: MisoError.self) {
+    try BaseGuestBootstrap.publish(
+      payload, data: data, uid: getuid(), gid: getgid(), cancellation: nil)
+  }
+  let other = directory.url.appendingPathComponent("second-guest")
+  try SafeFile.makeDirectory(other)
+  try SafeFile.replace(
+    Data("changed".utf8),
+    at: payload.prefix.appendingPathComponent("Library/Taps/homebrew/homebrew-core/fixture"))
+  #expect(throws: MisoError.self) {
+    try BaseGuestBootstrap.publish(
+      payload, data: GuestVolume(other), uid: getuid(), gid: getgid(), cancellation: nil)
+  }
+  #expect(
+    try FileManager.default.contentsOfDirectory(atPath: other.appendingPathComponent("opt").path)
+      .isEmpty)
 }

@@ -568,7 +568,8 @@ struct Base: AsyncParsableCommand {
   struct Bootstrap: ParsableCommand {
     static let configuration = CommandConfiguration(
       abstract: "Resolve, stage, or install verified Homebrew bootstrap inputs.",
-      subcommands: [Resolve.self, Stage.self, Install.self], defaultSubcommand: Install.self)
+      subcommands: [Resolve.self, Stage.self, Install.self, InstallGuest.self],
+      defaultSubcommand: Install.self)
 
     struct Resolve: AsyncParsableCommand {
       @Option var targetVersion: String
@@ -608,6 +609,27 @@ struct Base: AsyncParsableCommand {
         try printJSON(
           BaseBootstrap.stage(
             archive: fileURL(archive), output: fileURL(output), cancellation: cancellation.token))
+      }
+    }
+
+    struct InstallGuest: ParsableCommand {
+      static let configuration = CommandConfiguration(
+        abstract: "Install the pinned staged prefix inside a fresh, booted macOS guest.")
+      @Option var staged: String
+      @Option(
+        name: .customLong("staging-journal-sha256"),
+        help: "SHA-256 of the staging journal from the construction host.")
+      var stagingJournalSHA256: String
+      @Option var username = "admin"
+      @Option(help: "Fresh evidence directory inside the guest.") var output: String
+
+      func run() throws {
+        let cancellation = try CancellationScope()
+        defer { withExtendedLifetime(cancellation) {} }
+        try printJSON(
+          BaseGuestBootstrap.install(
+            staged: fileURL(staged), stagingJournalSHA256: stagingJournalSHA256,
+            output: fileURL(output), username: username, cancellation: cancellation.token))
       }
     }
 

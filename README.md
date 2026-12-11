@@ -58,6 +58,28 @@ sudo "$(command -v miso)" base build --source vanilla/assembled/bundle \
 Use `miso base --help` for input preparation and `miso xcode --help` for Xcode,
 SDK and Simulator installation. Each subcommand provides its own `--help`.
 
+For a native Homebrew bootstrap, stage the pinned inputs on the construction host
+and record the journal digest there.
+
+```sh
+miso base bootstrap stage --archive inputs/bootstrap --output bootstrap-stage
+shasum -a 256 bootstrap-stage/journal.json
+```
+
+Copy the staging directory with its file modes and symlinks to a fresh Apple
+silicon VM at the target macOS version and build. Run the following inside the
+guest with the journal digest recorded on the host.
+
+```sh
+sudo -n "$(command -v miso)" base bootstrap install-guest \
+  --staged /private/tmp/bootstrap-stage --staging-journal-sha256 "$STAGING_JOURNAL_SHA256" \
+  --output /private/tmp/bootstrap-install
+```
+
+The guest requires a fresh `/opt/homebrew` prefix. Its receipt records the boot
+session, verified payload and offline Ruby and Homebrew probes. Subsequent Base
+stages and release acceptance have their own receipts.
+
 Golden Gate offline execution uses an authenticated copy of the host's dynamic
 loader in its temporary execution environment, with the target's system libraries
 and Cryptex cache. The image's own loader is preserved. Execution receipts record
