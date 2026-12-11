@@ -567,8 +567,8 @@ struct Base: AsyncParsableCommand {
 
   struct Bootstrap: ParsableCommand {
     static let configuration = CommandConfiguration(
-      abstract: "Resolve or install verified Homebrew bootstrap inputs.",
-      subcommands: [Resolve.self, Install.self], defaultSubcommand: Install.self)
+      abstract: "Resolve, stage, or install verified Homebrew bootstrap inputs.",
+      subcommands: [Resolve.self, Stage.self, Install.self], defaultSubcommand: Install.self)
 
     struct Resolve: AsyncParsableCommand {
       @Option var targetVersion: String
@@ -591,6 +591,23 @@ struct Base: AsyncParsableCommand {
             version: homebrewVersion, coreRevision: coreRevision,
             sources: settings, output: fileURL(output), cache: cache.map(fileURL),
             cancellation: cancellation.token))
+      }
+    }
+
+    struct Stage: ParsableCommand {
+      static let configuration = CommandConfiguration(
+        abstract: "Stage a verified Homebrew prefix for installation in a booted guest.")
+      @Option(help: "Directory containing the pinned Base input archive.") var archive: String
+      @Option(
+        help: "New staging directory. The guest prefix is written under payload/opt/homebrew.")
+      var output: String
+
+      func run() throws {
+        let cancellation = try CancellationScope()
+        defer { withExtendedLifetime(cancellation) {} }
+        try printJSON(
+          BaseBootstrap.stage(
+            archive: fileURL(archive), output: fileURL(output), cancellation: cancellation.token))
       }
     }
 

@@ -1,0 +1,59 @@
+import Foundation
+import Testing
+
+@testable import MisoCore
+
+@Test func stageVerifiedHomebrewPrefixWithoutRunningGuestTools() throws {
+  let directory = try TemporaryDirectory()
+  defer { directory.remove() }
+  let source = directory.url.appendingPathComponent("source")
+  let vendor = source.appendingPathComponent("brew/Library/Homebrew/vendor")
+  try FileManager.default.createDirectory(at: vendor, withIntermediateDirectories: true)
+  try SafeFile.makeDirectory(source.appendingPathComponent("core"))
+  try SafeFile.writeNew(Data("formula".utf8), to: source.appendingPathComponent("core/fixture"))
+  try SafeFile.writeNew(
+    Data("4.0.10\n".utf8), to: vendor.appendingPathComponent("portable-ruby-version"))
+  let ruby = Data("not an executable program".utf8)
+  let tar =
+    tarEntry(path: "portable-ruby/4.0.10/bin/ruby", content: ruby) + Data(repeating: 0, count: 1024)
+  try SafeFile.writeNew(tar, to: source.appendingPathComponent("portable-ruby.tar.gz"))
+  let identity = #"{"version":"4.0.10","sha256":"\#(SafeFile.sha256(tar))","bytes":\#(tar.count)}"#
+  try SafeFile.writeNew(
+    Data(identity.utf8), to: source.appendingPathComponent("portable-ruby.json"))
+  let target = MacOSRelease(version: "26.6", build: "25G72")
+  let spec = BaseInputArchive.Specification(
+    schemaVersion: 1, target: target,
+    resources: [.init(name: "homebrew-sources", path: "source", origin: nil)])
+  let specFile = directory.url.appendingPathComponent("spec.json")
+  try SafeFile.writeNew(JSON.encode(spec), to: specFile)
+  let archive = directory.url.appendingPathComponent("archive")
+  let pinned = try BaseInputArchive.create(specification: specFile, output: archive)
+  let output = directory.url.appendingPathComponent("stage")
+  let receipt = try BaseBootstrap.stage(archive: archive, output: output)
+  let prefix = output.appendingPathComponent("payload/opt/homebrew")
+  let inventory = output.appendingPathComponent("bootstrap-payload.json")
+  #expect(receipt.target == target && receipt.archiveSHA256 == pinned.archiveSHA256)
+  #expect(receipt.portableRubySHA256 == SafeFile.sha256(tar))
+  #expect(receipt.inventorySHA256 == (try SafeFile.sha256(inventory)))
+  #expect(
+    try JSON.read([BaseInputArchive.Entry].self, from: inventory)
+      == BaseInputArchive.inventory(prefix))
+  #expect(
+    try Data(
+      contentsOf: prefix.appendingPathComponent(
+        "Library/Homebrew/vendor/portable-ruby/current/bin/ruby")) == ruby)
+  #expect(
+    try String(
+      contentsOf: prefix.appendingPathComponent("Library/Taps/homebrew/homebrew-core/fixture"),
+      encoding: .utf8) == "formula")
+  #expect(
+    try JSON.read(ExecutionJournal.Record.self, from: output.appendingPathComponent("journal.json"))
+      .vmStarted == false)
+  #expect(throws: (any Error).self) { try BaseBootstrap.stage(archive: archive, output: output) }
+  try SafeFile.replace(
+    Data("changed".utf8),
+    at: archive.appendingPathComponent("resources/homebrew-sources/core/fixture"))
+  let changed = directory.url.appendingPathComponent("changed")
+  #expect(throws: (any Error).self) { try BaseBootstrap.stage(archive: archive, output: changed) }
+  #expect(!FileManager.default.fileExists(atPath: changed.appendingPathComponent("payload").path))
+}
