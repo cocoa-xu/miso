@@ -3,6 +3,13 @@ name: Image build test
 on:
   workflow_dispatch:
     inputs:
+      test:
+        description: Integration test to run
+        type: choice
+        options:
+          - image
+          - bootstrap-guest
+        default: image
       keep_downloads:
         description: Keep the downloaded IPSW until the runner is disposed
         type: boolean
@@ -21,6 +28,7 @@ concurrency:
 
 jobs:
   image:
+    if: inputs.test != 'bootstrap-guest'
     runs-on: xcode-27
     timeout-minutes: 240
     permissions:
@@ -69,3 +77,41 @@ jobs:
           name: image-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/image-evidence
           retention-days: 7
+
+  bootstrap-guest:
+    if: inputs.test == 'bootstrap-guest'
+    runs-on: ${{ vars.MISO_BOOTSTRAP_RUNNER || 'xcode-27' }}
+    timeout-minutes: 30
+    env:
+      FIXTURE: ${{ vars.MISO_BOOTSTRAP_TEST_FIXTURE }}
+      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check prepared fixture
+        run: |
+          test -n "$FIXTURE" && test -f "$FIXTURE/recipe.json"
+          test -d "$FIXTURE/inputs" && test -f "$FIXTURE/guest/ssh_config"
+          test -f "$FIXTURE/guest/01-static/disk.img"
+          command -v tart
+      - name: Build MISO
+        run: make build
+      - name: Boot a disposable static clone and install the cached recipe
+        run: |
+          bash Scripts/ci-bootstrap-fixture.sh \
+            "$(swift build -c release --disable-automatic-resolution --show-bin-path)/miso" \
+            "$FIXTURE" "$RUNNER_TEMP/guest-bootstrap"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: guest-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/guest-bootstrap/bootstrap/request.json
+            ${{ runner.temp }}/guest-bootstrap/bootstrap/guest-journal.json
+            ${{ runner.temp }}/guest-bootstrap/bootstrap/guest-evidence.tar.gz
+            ${{ runner.temp }}/guest-bootstrap/bootstrap/staged/journal.json
+            ${{ runner.temp }}/guest-bootstrap/fixture.*/boot.log
+            ${{ runner.temp }}/guest-bootstrap/fixture.*/ssh.log
+            ${{ runner.temp }}/guest-bootstrap/fixture.*/stop.log
+            ${{ runner.temp }}/guest-bootstrap/fixture.*/source.*

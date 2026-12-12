@@ -76,6 +76,62 @@ sudo -n "$(command -v miso)" base bootstrap install-guest \
   --output /private/tmp/bootstrap-install
 ```
 
+For unattended installation on an already running VM, give the host script the
+materialized Base recipe, the root containing its relative input paths, and a
+trusted SSH config. The configured guest administrator needs noninteractive
+sudo and an SSH key trusted by this CI runner.
+
+```sh
+python3 Scripts/ci-bootstrap-guest.py --miso /path/to/miso \
+  --recipe /path/to/recipe.json --inputs /path/to/inputs \
+  --ssh-config /path/to/ssh_config --guest bootstrap-target --output /path/to/evidence
+```
+
+The host verifies the recipe's archive digest and runs MISO's staging command.
+It streams the staged inventory and files over pinned SSH. The guest installer
+checks the live macOS version, build and boot session and produces the original
+`guest-base-bootstrap` journal. The host saves the exact bytes in
+`guest-journal.json`, with the command logs in `guest-evidence.tar.gz`.
+A retry using the same output and guest boot reuses the stage and collects any
+completed journal. A failed or interrupted installation retains its evidence.
+This step finishes Homebrew bootstrap only.
+
+The **Image build test** workflow provides a `bootstrap-guest` integration test.
+Configure `MISO_BOOTSTRAP_TEST_FIXTURE` to a private directory on the macOS
+runner. It must contain the materialized `recipe.json` and its `inputs/` root.
+Links to the managed cache are supported. The runner needs Tart, APFS clone
+support and a free VM slot. Set `MISO_BOOTSTRAP_RUNNER` to its label when
+it differs from `xcode-27`.
+
+Initialize that runner fixture once from a stopped, pristine `01-static` Tart
+export on the same APFS volume. Supply the project guest's existing admin
+credential in an owner-only file. A fresh SSH host identity, network access to
+the guest, and the image's noninteractive guest sudo are required. This command
+does not download packages or require an interactive login:
+
+```sh
+MISO_FIXTURE_GUEST_PASSWORD_FILE=/private/path/to/credential \
+  bash Scripts/ci-bootstrap-fixture.sh prepare /path/to/static-export/vm "$FIXTURE"
+```
+
+Preparation clones the export and refuses an existing guest SSH host identity.
+It boots the clone headlessly and waits for an SSH key exchange. It takes
+independent APFS copies of the running clone's disk and mounts each copy
+read-only until the newly generated **public** host key appears on Data.
+It compares that key with the SSH exchange. With the matching key
+pinned it authenticates the initial admin login, installs a dedicated CI public
+key, verifies a fresh key-only SSH connection and noninteractive sudo,
+then asks the guest to shut down. The
+runner retains the CI private key in `$FIXTURE/guest/`; keep this directory on
+the runner and never use this test template as a publication input.
+
+Each integration run clones the stopped fixture, assigns its own MAC, boots
+without graphics, confirms the VM's MAC over strictly pinned batch SSH and
+executes the installer. It retries with the same guest and checks that both
+returned journal digests match. It stops and removes its disposable VM, checks
+the original source metadata, and uploads the MISO journal and diagnostics.
+The publication workflow has its own release acceptance.
+
 The guest requires a fresh `/opt/homebrew` prefix. Its receipt records the boot
 session, verified payload and offline Ruby and Homebrew probes. Subsequent Base
 stages and release acceptance have their own receipts.
