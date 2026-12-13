@@ -9,6 +9,7 @@ on:
         options:
           - image
           - bootstrap-guest
+          - bottle-guest
         default: image
       keep_downloads:
         description: Keep the downloaded IPSW until the runner is disposed
@@ -28,7 +29,7 @@ concurrency:
 
 jobs:
   image:
-    if: inputs.test != 'bootstrap-guest'
+    if: inputs.test == 'image'
     runs-on: xcode-27
     timeout-minutes: 240
     permissions:
@@ -79,10 +80,11 @@ jobs:
           retention-days: 7
 
   bootstrap-guest:
-    if: inputs.test == 'bootstrap-guest'
+    if: inputs.test == 'bootstrap-guest' || inputs.test == 'bottle-guest'
     runs-on: ${{ vars.MISO_BOOTSTRAP_RUNNER || 'xcode-27' }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     env:
+      MISO_TEST_BOTTLES: ${{ inputs.test == 'bottle-guest' }}
       FIXTURE: ${{ vars.MISO_BOOTSTRAP_TEST_FIXTURE }}
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
     steps:
@@ -107,6 +109,8 @@ jobs:
         with:
           name: guest-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/guest-bootstrap/bottles/*.json
+            ${{ runner.temp }}/guest-bootstrap/bottles/guest-logs.tar.gz
             ${{ runner.temp }}/guest-bootstrap/bootstrap/request.json
             ${{ runner.temp }}/guest-bootstrap/bootstrap/guest-journal.json
             ${{ runner.temp }}/guest-bootstrap/bootstrap/guest-evidence.tar.gz

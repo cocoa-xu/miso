@@ -196,5 +196,8 @@ args=(--miso "$miso" --recipe "$fixture/recipe.json" --inputs "$fixture/inputs"
 /usr/bin/python3 "$scripts/ci-bootstrap-guest.py" "${args[@]}" | tee "$work/first.txt"
 /usr/bin/python3 "$scripts/ci-bootstrap-guest.py" "${args[@]}" | tee "$work/retry.txt"
 cmp "$work/first.txt" "$work/retry.txt"
+if [[ ${MISO_TEST_BOTTLES:-false} == true ]]; then
+  /usr/bin/python3 "$scripts/ci-bottle-guest.py" "$miso" "$fixture" "$output/bottles" "$work/ssh_config"
+fi
 shutdown_guest
 completed=true

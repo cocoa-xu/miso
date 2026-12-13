@@ -157,7 +157,10 @@ without graphics, confirms the VM's MAC over strictly pinned batch SSH and
 executes the installer. It retries with the same guest and checks that both
 returned journal digests match. It stops and removes its disposable VM, checks
 the original source metadata, and uploads the MISO journal and diagnostics.
-The publication workflow has its own release acceptance.
+On a supported Tahoe fixture, selecting `bottle-guest` continues from the
+bootstrap result, validates the bottle selection on the runner, and installs it
+as the ordinary user inside the VM. The workflow records the factory receipt
+and runtime checks. The publication workflow has its own release acceptance.
 
 The guest requires a fresh `/opt/homebrew` prefix. Its receipt records the boot
 session, verified payload and offline Ruby and Homebrew probes. Subsequent Base
