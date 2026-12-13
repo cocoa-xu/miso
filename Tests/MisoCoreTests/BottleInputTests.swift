@@ -383,3 +383,17 @@ private func bottleIndex(annotations changes: [String: String] = [:], duplicate:
       compatibilityVersions: ["example": 6], directDependencies: ["example"])
   }
 }
+
+@Test func bootedBottlesRequireEverySelectedKegVersion() throws {
+  let expected = ["jq": "1.8.2", "gcc": "16.2.0_1"]
+  try HomebrewRuntimeVerification.validateInstalled(
+    ["jq": "1.8.2", "gcc": "16.2.0_1", "git-lfs": "3.9.0"], expected: expected)
+  for actual in [["jq": "1.8.2"], ["jq": "1.8.2", "gcc": "16.2.0"]] {
+    #expect(throws: MisoError.self) {
+      try HomebrewRuntimeVerification.validateInstalled(actual, expected: expected)
+    }
+  }
+  #expect(throws: MisoError.self) {
+    try HomebrewRuntimeVerification.validateInstalled(expected, expected: [:])
+  }
+}

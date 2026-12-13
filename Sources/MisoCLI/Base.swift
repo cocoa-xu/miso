@@ -505,7 +505,7 @@ struct Base: AsyncParsableCommand {
   struct Bottles: ParsableCommand {
     static let configuration = CommandConfiguration(
       abstract: "Download, validate or install resolved Homebrew bottles.",
-      subcommands: [Download.self, Verify.self, Install.self])
+      subcommands: [Download.self, Verify.self, VerifyRuntime.self, Install.self])
 
     struct Download: AsyncParsableCommand {
       @Option var resolution: String
@@ -530,6 +530,23 @@ struct Base: AsyncParsableCommand {
       @Option var resolution: String
       @Option var bottles: String
       @Option var formula: [String] = []
+    }
+
+    struct VerifyRuntime: ParsableCommand {
+      static let configuration = CommandConfiguration(
+        abstract: "Verify installed Homebrew bottles and development tools in a normally booted guest.")
+      @Option var selection: String
+      @Option var selectionSha256: String
+      @Option var output: String
+
+      func run() throws {
+        let cancellation = try CancellationScope()
+        defer { withExtendedLifetime(cancellation) {} }
+        try printJSON(
+          HomebrewRuntimeVerification.run(
+            selection: fileURL(selection), sha256: selectionSha256, output: fileURL(output),
+            cancellation: cancellation.token))
+      }
     }
 
     struct Verify: ParsableCommand {

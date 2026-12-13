@@ -58,6 +58,19 @@ sudo "$(command -v miso)" base build --source vanilla/assembled/bundle \
 Use `miso base --help` for input preparation and `miso xcode --help` for Xcode,
 SDK and Simulator installation. Each subcommand provides its own `--help`.
 
+To verify installed bottles on a normally booted acceptance copy, save the JSON
+from `miso base bottles verify` and its SHA-256 on the build host. Copy the JSON
+to the guest and run as the ordinary guest user:
+
+```sh
+miso base bottles verify-runtime --selection bottles.json \
+  --selection-sha256 "$EXPECTED_SELECTION_SHA256" --output bottle-check
+```
+
+The check records the guest boot session, matching keg versions, bottle receipts,
+missing dependencies, linkage and development tool probes. Later Base stages can
+add their own packages. The expected selection still has to match in full.
+
 For a native Homebrew bootstrap, stage the pinned inputs on the construction host
 and record the journal digest there.
 
