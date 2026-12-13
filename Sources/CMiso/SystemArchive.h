@@ -26,5 +26,13 @@ const char *archive_entry_symlink(struct archive_entry *);
 mode_t archive_entry_filetype(struct archive_entry *);
 mode_t archive_entry_perm(struct archive_entry *);
 int64_t archive_entry_size(struct archive_entry *);
+int64_t archive_entry_uid(struct archive_entry *);
+int64_t archive_entry_gid(struct archive_entry *);
+time_t archive_entry_mtime(struct archive_entry *);
+long archive_entry_mtime_nsec(struct archive_entry *);
+int archive_entry_xattr_count(struct archive_entry *);
+int archive_entry_acl_types(struct archive_entry *);
+void archive_entry_fflags(struct archive_entry *, unsigned long *, unsigned long *);
+const void *archive_entry_mac_metadata(struct archive_entry *, size_t *);
 
 #endif

@@ -46,6 +46,16 @@ struct Base: AsyncParsableCommand {
     }
   }
 
+
+  struct SoftwareLayerOptions: ParsableArguments {
+    @Option(help: "Use a qualified 25G76 bottle layer from this directory.") var softwareLayer: String?
+    @Option(help: "SHA-256 of the authorized layer-manifest.json.") var softwareLayerSha256: String?
+
+    func request(recipe: URL?) throws -> BottleSoftwareLayer? {
+      try BottleSoftwareLayer.optional(directory: softwareLayer.map(fileURL), sha256: softwareLayerSha256, recipe: recipe)
+    }
+  }
+
   struct Build: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
       abstract: "Build an offline Base bundle from verified replay inputs.")
@@ -53,6 +63,7 @@ struct Base: AsyncParsableCommand {
     @Option var recipe: String
     @Option var inputs: String
     @Option var output: String
+    @OptionGroup var layer: SoftwareLayerOptions
     @Flag var keepIntermediates = false
     @MainActor func run() async throws {
       let cancellation = try CancellationScope()
@@ -60,7 +71,7 @@ struct Base: AsyncParsableCommand {
       try printJSON(
         BasePipeline.run(
           source: fileURL(source), recipe: fileURL(recipe), inputs: fileURL(inputs),
-          output: fileURL(output), keepIntermediates: keepIntermediates,
+          output: fileURL(output), keepIntermediates: keepIntermediates, softwareLayer: try layer.request(recipe: fileURL(recipe)),
           cancellation: cancellation.token))
     }
   }
@@ -584,6 +595,8 @@ struct Base: AsyncParsableCommand {
       @Option var source: String
       @Option var output: String
       @Option var username = "admin"
+      @OptionGroup var layer: SoftwareLayerOptions
+      @Option(help: "Trusted release recipe for a qualified software layer.") var softwareLayerRecipe: String?
       @Flag(help: "Run upstream post-install methods and target software probes.") var postInstall =
         false
       func run() throws {
@@ -594,7 +607,7 @@ struct Base: AsyncParsableCommand {
             source: fileURL(source),
             resolution: fileURL(inputs.resolution), bottles: fileURL(inputs.bottles),
             names: inputs.formula, output: fileURL(output), username: username,
-            postInstall: postInstall,
+            postInstall: postInstall, softwareLayer: try layer.request(recipe: softwareLayerRecipe.map(fileURL)),
             cancellation: cancellation.token))
       }
     }

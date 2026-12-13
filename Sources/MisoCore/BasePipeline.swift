@@ -24,7 +24,8 @@ public enum BasePipeline {
 
   public static func run(
     source: URL, recipe recipeURL: URL, inputs: URL, output: URL,
-    keepIntermediates: Bool = false, cancellation: CancellationToken? = nil
+    keepIntermediates: Bool = false, softwareLayer: BottleSoftwareLayer? = nil,
+    cancellation: CancellationToken? = nil
   ) throws -> Receipt {
     guard geteuid() == 0 else {
       throw MisoError.invalid("Base construction requires administrator privileges")
@@ -32,6 +33,7 @@ public enum BasePipeline {
     let recipeHash = try SafeFile.sha256(recipeURL)
     let recipe = try JSON.read(BaseBuildRecipe.self, from: recipeURL)
     try recipe.validate()
+    if let softwareLayer { try softwareLayer.requireRecipe(recipeHash, target: recipe.target) }
     let inputVolume = try GuestVolume(inputs)
     guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
       throw MisoError.invalid("Cannot locate native build executable")
@@ -72,6 +74,7 @@ public enum BasePipeline {
             try recipe.arguments(
               for: step, inputs: inputVolume, nodeFormula: plans.packages.nodeFormula)
             + ["--source", current.path, "--output", stage.path]
+            + (step.stage == .bottles ? softwareLayer?.arguments ?? [] : [])
           let log = try journal.run(
             step.stage.operation,
             NativeCommand(executable.path, arguments: arguments, timeout: step.stage.timeout),

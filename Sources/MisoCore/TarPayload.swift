@@ -195,8 +195,9 @@ enum TarPayload {
     }
   }
 
-  private static func read(
-    _ source: URL, cancellation: CancellationToken?, body: (Entry, OpaquePointer) throws -> Void
+  static func read(
+    _ source: URL, cancellation: CancellationToken?,
+    inspectHeader: ((OpaquePointer) throws -> Void)? = nil, body: (Entry, OpaquePointer) throws -> Void
   ) throws {
     guard let locale = newlocale(LC_CTYPE_MASK, "UTF-8", nil) else {
       throw MisoError.system("Create UTF-8 archive locale", errno)
@@ -237,6 +238,7 @@ enum TarPayload {
       guard let header, let rawPath = archive_entry_pathname(header),
         let original = String(validatingCString: rawPath)
       else { throw MisoError.invalid("Tar header has no valid UTF-8 path") }
+      try inspectHeader?(header)
       var hardlink = archive_entry_hardlink(header).flatMap { String(validatingCString: $0) }
       if hardlink?.hasPrefix("./") == true { hardlink?.removeFirst(2) }
       let rawKind = UInt16(archive_entry_filetype(header))

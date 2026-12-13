@@ -12,15 +12,17 @@ public enum BaseBottles {
     let lifecycleProbes: [String: String]?
     let coreTrustVerified: Bool?
     var refreshedFormulaSources: [String]? = nil
+    var softwareFactory: BottleSoftwareLayer.Proof? = nil
   }
 
   public static func run(
     source: URL, resolution: URL, bottles: URL, names: [String], output: URL,
-    username: String = "admin", postInstall: Bool = false, cancellation: CancellationToken? = nil
+    username: String = "admin", postInstall: Bool = false, softwareLayer: BottleSoftwareLayer? = nil,
+    cancellation: CancellationToken? = nil
   ) throws -> BaseStageReceipt<Details> {
     try install(
       source: source, resolution: resolution, bottles: bottles, names: names,
-      output: output, username: username, postInstall: postInstall, layer: .base,
+      output: output, username: username, postInstall: postInstall, layer: .base, softwareLayer: softwareLayer,
       cancellation: cancellation)
   }
 
@@ -36,13 +38,19 @@ public enum BaseBottles {
 
   private static func install(
     source: URL, resolution: URL, bottles: URL, names: [String], output: URL,
-    username: String, postInstall: Bool, layer: BaseImageStage.Layer,
+    username: String, postInstall: Bool, layer: BaseImageStage.Layer, softwareLayer: BottleSoftwareLayer? = nil,
     cancellation: CancellationToken?
   ) throws -> BaseStageReceipt<Details> {
     let selection = try HomebrewBottleInputs.load(
       resolution: resolution, bottles: bottles, names: names, cancellation: cancellation)
     guard (selection.xcode == nil) == (layer == .base) else {
       throw MisoError.invalid("Bottle resolution prerequisites differ from the image layer")
+    }
+    if let softwareLayer {
+      guard layer == .base, username == "admin", postInstall else {
+        throw MisoError.invalid("A qualified layer requires the complete Base bottle stage for admin")
+      }
+      return try softwareLayer.install(source: source, output: output, selection: selection, bottles: bottles, names: names, cancellation: cancellation)
     }
     return try BaseImageStage.run(
       source: source, output: output, operation: layer == .base ? "base-bottles" : "xcode-bottles",
