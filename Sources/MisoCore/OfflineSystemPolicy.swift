@@ -246,23 +246,13 @@ enum OfflineSystemPolicy {
     -> [String: Set<String>]
   {
     var result: [String: Set<String>] = [:]
-    let groups = try FileManager.default.contentsOfDirectory(atPath: preboot.root.path)
-      .filter { UUID(uuidString: $0) != nil }
-    for kind in ["os", "app"] {
-      var images: [URL] = []
-      for group in groups {
-        let candidate = preboot.root.appendingPathComponent("\(group)/cryptex1/current/\(kind).dmg")
-          .resolvingSymlinksInPath()
-        guard candidate.path.hasPrefix(preboot.root.path + "/") else {
-          throw MisoError.invalid("Service catalog Cryptex escapes Preboot")
-        }
-        if FileManager.default.fileExists(atPath: candidate.path) { images.append(candidate) }
-      }
-      guard images.count <= 1 else { throw MisoError.invalid("Ambiguous \(kind) service Cryptex") }
+    for kind in GuestVolume.CryptexKind.allCases {
+      let images = try preboot.cryptexImages(kind)
+      guard images.count <= 1 else { throw MisoError.invalid("Ambiguous \(kind.rawValue) service Cryptex") }
       guard let image = images.first else { continue }
       let session = try DiskImageSession(
         image: image, readOnly: true, journal: journal, forceReadOnlyDetach: true)
-      let mount = journal.output.appendingPathComponent("policy-cryptex-\(kind)")
+      let mount = journal.output.appendingPathComponent("policy-cryptex-\(kind.rawValue)")
       let services = try session.withAttachment(requireGPT: false, mountPoint: mount) { _ in
         let volume = try GuestVolume(mount)
         return try inventory(roots: [(volume, "System/Library"), (volume, "Library")], uid: uid)

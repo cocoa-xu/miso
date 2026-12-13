@@ -28,26 +28,10 @@ final class GuestExecution {
   }
 
   static func osCryptex(in preboot: GuestVolume) throws -> URL {
-    let canonicalRoot = preboot.root.resolvingSymlinksInPath()
-    let prefix = canonicalRoot.path + "/"
-    var image: URL?
-    for group in try FileManager.default.contentsOfDirectory(atPath: preboot.root.path)
-    where UUID(uuidString: group) != nil {
-      let candidate = canonicalRoot.appendingPathComponent("\(group)/cryptex1/current/os.dmg")
-        .resolvingSymlinksInPath()
-      guard candidate.path.hasPrefix(prefix) else {
-        throw MisoError.invalid("OS Cryptex escapes Preboot")
-      }
-      let relative = String(candidate.path.dropFirst(prefix.count))
-      guard try preboot.contains(relative) else { continue }
-      let file = preboot.root.appendingPathComponent(relative)
-      guard try FileMetadata.inspect(file).st_mode & S_IFMT == S_IFREG else {
-        throw MisoError.invalid("Cryptex image is not a regular file")
-      }
-      guard image == nil else { throw MisoError.invalid("Missing or ambiguous OS Cryptex") }
-      image = file
+    let images = try preboot.cryptexImages(.os)
+    guard images.count == 1, let image = images.first else {
+      throw MisoError.invalid("Missing or ambiguous OS Cryptex")
     }
-    guard let image else { throw MisoError.invalid("Missing or ambiguous OS Cryptex") }
     return image
   }
 

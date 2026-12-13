@@ -264,3 +264,28 @@ import Testing
     try OfflineSystemPolicy.inventory(system: system, data: data, uid: user)
   }
 }
+
+@Test func serviceCryptexLookupUsesThePrebootMountForBothKinds() throws {
+  let staging = URL(fileURLWithPath: "/private/var/tmp").appendingPathComponent(UUID().uuidString)
+  try SafeFile.makeDirectory(staging)
+  defer { try? FileManager.default.removeItem(at: staging) }
+  let root = staging.appendingPathComponent("Preboot")
+  let current = root.appendingPathComponent("\(UUID().uuidString)/cryptex1/current")
+  try FileManager.default.createDirectory(at: current, withIntermediateDirectories: true)
+  let volume = try GuestVolume(root)
+  let app = current.appendingPathComponent("app.dmg")
+  #expect(try volume.cryptexImages(.app).isEmpty)
+  try SafeFile.writeNew(Data(), to: app)
+  #expect(try volume.cryptexImages(.app).map(\.path) == [app.path])
+  #expect(try volume.cryptexImages(.os).isEmpty)
+
+  let outside = staging.appendingPathComponent("Preboot-old")
+  try SafeFile.makeDirectory(outside)
+  let external = outside.appendingPathComponent("os.dmg")
+  try SafeFile.writeNew(Data(), to: external)
+  try FileManager.default.createSymbolicLink(
+    at: current.appendingPathComponent("os.dmg"), withDestinationURL: external)
+  #expect(throws: MisoError.invalid("OS Cryptex escapes Preboot")) {
+    try volume.cryptexImages(.os)
+  }
+}

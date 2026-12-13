@@ -163,3 +163,31 @@ struct GuestVolume {
     }
   }
 }
+
+extension GuestVolume {
+  enum CryptexKind: String, CaseIterable {
+    case os, app
+  }
+
+  func cryptexImages(_ kind: CryptexKind) throws -> [URL] {
+    let canonicalRoot = root.resolvingSymlinksInPath()
+    let prefix = canonicalRoot.path + "/"
+    var images: [URL] = []
+    for group in try FileManager.default.contentsOfDirectory(atPath: root.path)
+    where UUID(uuidString: group) != nil {
+      let candidate = canonicalRoot.appendingPathComponent("\(group)/cryptex1/current/\(kind.rawValue).dmg")
+        .resolvingSymlinksInPath()
+      guard candidate.path.hasPrefix(prefix) else {
+        throw MisoError.invalid("\(kind == .os ? "OS" : "App") Cryptex escapes Preboot")
+      }
+      let relative = String(candidate.path.dropFirst(prefix.count))
+      guard try contains(relative) else { continue }
+      let file = root.appendingPathComponent(relative)
+      guard try FileMetadata.inspect(file).st_mode & S_IFMT == S_IFREG else {
+        throw MisoError.invalid("Cryptex image is not a regular file")
+      }
+      images.append(file)
+    }
+    return images
+  }
+}
