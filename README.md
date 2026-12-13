@@ -58,6 +58,20 @@ sudo "$(command -v miso)" base build --source vanilla/assembled/bundle \
 Use `miso base --help` for input preparation and `miso xcode --help` for Xcode,
 SDK and Simulator installation. Each subcommand provides its own `--help`.
 
+For Tahoe 25G72 and 25G76, a normally booted factory VM can install Base bottles
+from the prepared resolution and local archives. Start with the empty Homebrew
+prefix from the bootstrap stage. Save the output of `miso base bottles verify`
+on the build host and pass its SHA-256 to the guest. Use the same formula
+selection for both commands.
+
+```sh
+miso base bottles install-guest --resolution inputs/core --bottles inputs/bottles \
+  --selection-sha256 "$EXPECTED_SELECTION_SHA256" --output bottle-install
+```
+
+Run as the ordinary guest user. The receipt records upstream post-installs and
+the factory's boot session. Validate the separate delivery image after cold boot.
+
 To verify installed bottles on a normally booted acceptance copy, save the JSON
 from `miso base bottles verify` and its SHA-256 on the build host. Copy the JSON
 to the guest and run as the ordinary guest user:

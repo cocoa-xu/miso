@@ -32,15 +32,8 @@ public enum HomebrewRuntimeVerification {
     let journal = try ExecutionJournal(
       output: output, operation: "verify-runtime-bottles", cancellation: cancellation)
     return try journal.perform {
-      let host = journal.record.host
-      guard selection.xcode == nil, host.architecture == "arm64",
-        host.productVersion == selection.target.version, host.productBuild == selection.target.build
-      else { throw MisoError.invalid("Expected booted Base selection target") }
-      guard getuid() != 0, geteuid() == getuid() else {
-        throw MisoError.invalid("Run bottle verification as the guest user")
-      }
-      let username = NSUserName()
-      let home = NSHomeDirectory()
+      guard selection.xcode == nil else { throw MisoError.invalid("Expected a Base selection") }
+      let guest = try HomebrewBootedGuest(target: selection.target, journal: journal)
       let formulae = selection.payloads.map(\.formula)
       var expected: [String: String] = [:]
       for formula in formulae {
@@ -51,30 +44,8 @@ public enum HomebrewRuntimeVerification {
           throw MisoError.invalid("Invalid or duplicate bottle selection")
         }
       }
-      func read(_ name: String, _ tool: String, _ arguments: [String]) throws -> String {
-        let log = try journal.run(name, NativeCommand(tool, arguments: arguments, timeout: 300))
-        return String(decoding: try SafeFile.read(log, limit: 4 << 20), as: UTF8.self)
-          .trimmingCharacters(in: .whitespacesAndNewlines)
-      }
-      let virtualized = try read(
-        "virtual-machine", "/usr/sbin/sysctl", ["-n", "kern.hv_vmm_present"])
-      let session = try read("boot-session", "/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"])
-      guard virtualized == "1", let boot = UUID(uuidString: session) else {
-        throw MisoError.invalid("Expected a virtual Mac")
-      }
-      func probe(_ name: String, _ arguments: [String]) throws -> String {
-        try read(
-          name, "/usr/bin/env",
-          [
-            "-i", "HOME=\(home)", "USER=\(username)", "LOGNAME=\(username)", "GIT_OPTIONAL_LOCKS=0",
-            "PATH=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
-            "/usr/bin/sandbox-exec", "-D", "PREFIX=/opt/homebrew",
-            "-D", "DATA_PREFIX=/System/Volumes/Data/opt/homebrew", "-p",
-            BaseGuestBootstrap.probeSandbox,
-          ] + arguments)
-      }
       func brew(_ name: String, _ arguments: [String]) throws -> String {
-        try probe(name, GuestExecution.brewArguments(arguments, username: username))
+        try guest.brew(name, arguments, readOnly: true)
       }
       guard try brew("prefix", ["--prefix"]) == "/opt/homebrew" else {
         throw MisoError.invalid("Unexpected Homebrew prefix")
@@ -95,13 +66,14 @@ public enum HomebrewRuntimeVerification {
       }
       var results: [String: String] = [:]
       for item in try HomebrewLifecycle.probes(formulae) {
-        let result = try probe("probe-\(item.name)", item.arguments)
+        let result = try guest.run("probe-\(item.name)", item.arguments, readOnly: true)
         guard !result.isEmpty else { throw MisoError.invalid("Empty formula probe: \(item.name)") }
         results[item.name] = result
       }
       results["linkage"] = try brew("linkage", ["linkage", "--test"])
       return Receipt(
-        target: selection.target, bootSession: boot, selectionSHA256: sha256, installed: expected,
+        target: selection.target, bootSession: guest.bootSession, selectionSHA256: sha256,
+        installed: expected,
         probes: results)
     }
   }
