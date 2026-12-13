@@ -66,7 +66,7 @@ public enum HomebrewRuntimeVerification {
       }
       var results: [String: String] = [:]
       for item in try HomebrewLifecycle.probes(formulae) {
-        let result = try guest.run("probe-\(item.name)", item.arguments, readOnly: true)
+        let result = try guest.run("formula-probe", item.arguments, readOnly: true)
         guard !result.isEmpty else { throw MisoError.invalid("Empty formula probe: \(item.name)") }
         results[item.name] = result
       }
