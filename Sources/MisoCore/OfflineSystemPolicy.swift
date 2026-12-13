@@ -181,18 +181,28 @@ enum OfflineSystemPolicy {
     try journal.run(
       "configure-spotlight",
       NativeCommand(
-        "/usr/bin/mdutil", arguments: ["-i", enabled ? "on" : "off", data.root.path], timeout: 60))
+        "/usr/bin/mdutil", arguments: ["-i", enabled ? "on" : "off", data.root.path], timeout: 60),
+      expectedExitCodes: [0, 1])
     try ImageMounts.verifyMounts(ImageMounts.mounts(), volume: volume, mountPoint: data.root.path)
     let output = try journal.run(
       "verify-spotlight",
       NativeCommand("/usr/bin/mdutil", arguments: ["-s", data.root.path], timeout: 30))
     let status = try String(contentsOf: output, encoding: .utf8)
-    let expected = enabled ? "Indexing enabled." : "Indexing disabled."
-    guard
-      status.split(separator: "\n").contains(where: {
-        $0.trimmingCharacters(in: .whitespaces) == expected
-      })
-    else { throw MisoError.invalid("Spotlight policy readback differs on the Data volume") }
+    try ImageMounts.verifyMounts(ImageMounts.mounts(), volume: volume, mountPoint: data.root.path)
+    guard spotlightMatches(status, enabled: enabled, mount: data.root) else {
+      throw MisoError.invalid("Spotlight policy readback differs on the Data volume")
+    }
+  }
+
+  static func spotlightMatches(_ output: String, enabled: Bool, mount: URL) -> Bool {
+    let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    guard lines.count == 2, lines[0].hasPrefix("/"), lines[0].hasSuffix(":"),
+      lines[1] == (enabled ? "Indexing enabled." : "Indexing disabled.")
+    else { return false }
+    var expected = stat()
+    var reported = stat()
+    return stat(mount.path, &expected) == 0 && stat(String(lines[0].dropLast()), &reported) == 0
+      && expected.st_dev == reported.st_dev && expected.st_ino == reported.st_ino
   }
 
   static func inventory(system: GuestVolume, data: GuestVolume, uid: UInt32) throws

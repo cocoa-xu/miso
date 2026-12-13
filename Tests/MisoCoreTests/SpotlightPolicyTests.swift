@@ -4,6 +4,15 @@ import Testing
 
 @testable import MisoCore
 
+@Test func spotlightReadbackRequiresTheSelectedVolumeAndStatus() throws {
+  let mount = FileManager.default.temporaryDirectory
+  let status = "\(mount.path):\n\tIndexing disabled. \n"
+  #expect(OfflineSystemPolicy.spotlightMatches(status, enabled: false, mount: mount))
+  #expect(!OfflineSystemPolicy.spotlightMatches(status, enabled: true, mount: mount))
+  #expect(!OfflineSystemPolicy.spotlightMatches(status, enabled: false, mount: URL(fileURLWithPath: "/")))
+  #expect(!OfflineSystemPolicy.spotlightMatches(status + "Error: unknown\n", enabled: false, mount: mount))
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MISO_SPOTLIGHT_TEST_OUTPUT"] != nil))
 func nativeSpotlightVolumePolicy() throws {
   try #require(geteuid() == 0)
