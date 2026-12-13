@@ -3,6 +3,32 @@ import Testing
 
 @testable import MisoCore
 
+@Test func guestStagesRequireQualifiedBuildAndMatchingArmGuest() {
+  let first = MacOSRelease(version: "26.6", build: "25G72")
+  let second = MacOSRelease(version: "26.6.1", build: "25G76")
+  let unqualified = MacOSRelease(version: "26.6.1", build: "25G77")
+  func host(_ target: MacOSRelease, architecture: String = "arm64") -> HostInfo {
+    HostInfo(
+      productVersion: target.version, productBuild: target.build, architecture: architecture,
+      physicalMemory: 0, capturedAt: Date(timeIntervalSince1970: 0))
+  }
+  #expect(BootedBaseGuest.supports(plan: first, host: host(first)))
+  #expect(BootedBaseGuest.supports(plan: second, host: host(second)))
+  #expect(!BootedBaseGuest.supports(plan: first, host: host(second)))
+  #expect(!BootedBaseGuest.supports(plan: unqualified, host: host(unqualified)))
+  #expect(!BootedBaseGuest.supports(plan: second, host: host(second, architecture: "x86_64")))
+}
+
+@Test func guestSpotlightReadbackRequiresRequestedVolumeAndDisabledState() {
+  for path in BaseGuestSettings.volumes {
+    #expect(BaseGuestSettings.disabled("\(path):\n\tIndexing disabled.\n", volume: path))
+    #expect(!BaseGuestSettings.disabled("\(path):\n\tIndexing enabled.", volume: path))
+    #expect(!BaseGuestSettings.disabled("/elsewhere:\n\tIndexing disabled.", volume: path))
+    #expect(!BaseGuestSettings.disabled("\(path):\n\tError: unknown indexing state.", volume: path))
+  }
+}
+
+
 @Test func tartServicesPreserveVendorCommandAndUseSupervisedRestart() throws {
   for role in ["daemon", "agent"] {
     let original: [String: Any] = [

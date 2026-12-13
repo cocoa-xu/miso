@@ -29,7 +29,7 @@ public enum BaseSystemSettings {
   }
 
   private static let wrapper = "usr/local/libexec/miso-tart-supervisor"
-  private static let mds =
+  static let mds =
     "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds"
   private static let services = [
     "Library/LaunchDaemons/dev.macos-image.tart-guest-daemon.plist",
@@ -89,28 +89,8 @@ public enum BaseSystemSettings {
       let data = try ImageMounts.mount(
         main.volume(role: "Data"), session: session, journal: journal, name: "settings-data",
         readOnly: false)
-      let agent = "opt/homebrew/Cellar/tart-guest-agent/\(plan.tartVersion)/bin/tart-guest-agent"
-      let vendor = try Artifacts.record(data.path(agent), relativeTo: data.root)
-      guard !(try data.contains(wrapper)) else {
-        throw MisoError.invalid("Tart supervisor already exists")
-      }
-      try data.makeDirectories((wrapper as NSString).deletingLastPathComponent)
-      try data.write(wrapper, data: Data(supervisor.utf8), mode: 0o755)
-      var files = [wrapper]
-      for service in services {
-        try BuildProgress.run("Configure service \((service as NSString).lastPathComponent)") {
-          let role = service.contains("LaunchDaemons/") ? "daemon" : "agent"
-          let settings = try supervisedService(data.plist(service), role: role)
-          try data.write(
-            service,
-            data: PropertyListSerialization.data(
-              fromPropertyList: settings, format: .binary, options: 0))
-          guard NSDictionary(dictionary: try data.plist(service)).isEqual(to: settings) else {
-            throw MisoError.invalid("Tart service readback differs")
-          }
-          files.append(service)
-        }
-      }
+      let (vendor, serviceFiles) = try installServices(data, plan: plan)
+      var files = serviceFiles
       let created = Date(
         timeIntervalSince1970: floor(journal.record.startedAt.timeIntervalSince1970))
       let modified = Date()
@@ -147,7 +127,7 @@ public enum BaseSystemSettings {
           files.append(path)
         }
       }
-      guard try Artifacts.record(data.path(agent), relativeTo: data.root) == vendor else {
+      guard try Artifacts.record(data.path(vendor.path), relativeTo: data.root) == vendor else {
         throw MisoError.invalid("Tart vendor binary changed")
       }
       let records = try files.map { path in
@@ -159,6 +139,32 @@ public enum BaseSystemSettings {
         plan: plan, files: records, vendorBinary: vendor, detachedPayloadVerified: true,
         tartRuntimeVerified: false, spotlightRuntimeVerified: false)
     }
+  }
+
+  static func installServices(_ data: GuestVolume, plan: Plan) throws -> (ImageBundle.FileRecord, [String]) {
+    let agent = "opt/homebrew/Cellar/tart-guest-agent/\(plan.tartVersion)/bin/tart-guest-agent"
+    let vendor = try Artifacts.record(data.path(agent), relativeTo: data.root)
+    guard !(try data.contains(wrapper)) else {
+      throw MisoError.invalid("Tart supervisor already exists")
+    }
+    try data.makeDirectories((wrapper as NSString).deletingLastPathComponent)
+    try data.write(wrapper, data: Data(supervisor.utf8), mode: 0o755)
+    var files = [wrapper]
+    for service in services {
+      try BuildProgress.run("Configure service \((service as NSString).lastPathComponent)") {
+        let role = service.contains("LaunchDaemons/") ? "daemon" : "agent"
+        let settings = try supervisedService(data.plist(service), role: role)
+        try data.write(
+          service,
+          data: PropertyListSerialization.data(
+            fromPropertyList: settings, format: .binary, options: 0))
+        guard NSDictionary(dictionary: try data.plist(service)).isEqual(to: settings) else {
+          throw MisoError.invalid("Tart service readback differs")
+        }
+        files.append(service)
+      }
+    }
+    return (vendor, files)
   }
 
   static func supervisedService(_ original: [String: Any], role: String) throws -> [String: Any] {
@@ -205,7 +211,7 @@ public enum BaseSystemSettings {
     ]
   }
 
-  private static func verifyMetadata(_ url: URL, relative: String) throws {
+  static func verifyMetadata(_ url: URL, relative: String) throws {
     let info = try FileMetadata.inspect(url)
     let mode: mode_t =
       relative == wrapper ? 0o755 : relative.hasSuffix("VolumeConfiguration.plist") ? 0o600 : 0o644

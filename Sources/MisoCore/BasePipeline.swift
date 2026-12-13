@@ -143,12 +143,9 @@ public enum BasePipeline {
         guard let certificates = certificateDetails else {
           throw MisoError.invalid("Missing certificate receipt")
         }
-        let cleanupPlan = BaseCleanup.Plan(
-          schemaVersion: 1, target: recipe.target, nodeFormula: plans.packages.nodeFormula,
-          pythonFormula: plans.ca.pythonFormula, pythonExecutable: plans.ca.pythonExecutable,
-          rubyVersions: plans.ruby.builds.map(\.version), certificateBundle: certificates.bundle,
-          certificateCount: certificates.certificateFingerprints.count)
-        try cleanupPlan.validate()
+        let cleanupPlan = try BaseCleanup.plan(
+          target: recipe.target, ruby: plans.ruby, packages: plans.packages,
+          ca: plans.ca, certificates: certificates)
         let cleanupPlanURL = output.appendingPathComponent("cleanup-plan.json")
         try SafeFile.writeNew(JSON.encode(cleanupPlan), to: cleanupPlanURL)
         try journal.setMetadata("stage", value: "11-cleanup")

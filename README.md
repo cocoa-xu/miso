@@ -102,6 +102,16 @@ The check records the guest boot session, matching keg versions, bottle receipts
 missing dependencies, linkage and development tool probes. Later Base stages can
 add their own packages. The expected selection still has to match in full.
 
+On arm64 Tahoe 26.6 (25G72) and 26.6.1 (25G76), the protected guest
+can finish its development tools with SIP and authenticated root enabled.
+Run `base settings-guest`, `base ca install-guest`, and `base cleanup-guest`
+inside the disposable target VM. Each takes the expected plan SHA-256 and
+records the actual boot session and protection checks. Use
+`base cleanup-guest-plan` with the recipe, its inputs, and the completed
+certificate journal to derive the cleanup plan. These commands operate on
+guest tools, settings, and build caches. The image runner verifies screen
+recording permissions on the stopped disk before accepting the image.
+
 For a native Homebrew bootstrap, stage the pinned inputs on the construction host
 and record the journal digest there.
 

@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 public enum BaseCertificates {
-  private static let stage = "opt/homebrew/var/miso-root-certificates"
+  private static let offlineStage = "opt/homebrew/var/miso-root-certificates"
   static let destination = "opt/homebrew/etc/ca-certificates/cert.pem"
 
   public struct Details: Codable {
@@ -39,7 +39,8 @@ public enum BaseCertificates {
         try guest.verifyControls(target: target)
         identity = [guest.account.uid, guest.account.gid]
         return try BuildProgress.run("Build CA bundle and check OpenSSL and Python trust") {
-          try install(verified, certificates: certificates, planHash: planHash, guest: guest)
+          try install(
+            verified, certificates: certificates, planHash: planHash, guest: .offline(guest))
         }
       }
       let audit = try DiskImageSession(image: image, readOnly: true, journal: journal)
@@ -78,31 +79,33 @@ public enum BaseCertificates {
       let system = try ImageMounts.mount(
         main.volume(role: "System"), session: session, journal: journal, name: "ca-system",
         readOnly: true)
-      for record in verified.snapshot.files where record.path.hasPrefix("System/") {
-        _ = try Artifacts.resolve(record, under: system.root, cancellation: journal.cancellation)
-      }
-      return try Dictionary(
-        uniqueKeysWithValues: verified.classification.entries.filter(\.eligible).map { entry in
-          let der = try SafeFile.read(system.path(entry.path), limit: 64 << 10)
-          guard SecCertificateCreateWithData(nil, der as CFData) != nil else {
-            throw MisoError.invalid("Invalid target X509 certificate")
-          }
-          return (entry.sha256.lowercased(), der)
-        })
+      return try inspectSystem(verified, system: system, cancellation: journal.cancellation)
     }
   }
 
-  private static func install(
-    _ verified: BaseCAInputs.Verified, certificates: [String: Data],
-    planHash: String, guest: GuestExecution
-  ) throws -> Details {
-    for path in [
-      "Library/Keychains/System.keychain", "Library/Security/Trust Settings/Admin.plist",
-    ] {
-      guard !(try guest.data.contains(path)) else {
-        throw MisoError.invalid("Custom system trust requires an explicit adapter")
-      }
+  static func inspectSystem(
+    _ verified: BaseCAInputs.Verified, system: GuestVolume, cancellation: CancellationToken?
+  ) throws -> [String: Data] {
+    for record in verified.snapshot.files where record.path.hasPrefix("System/") {
+      _ = try Artifacts.resolve(record, under: system.root, cancellation: cancellation)
     }
+    return try Dictionary(
+      uniqueKeysWithValues: verified.classification.entries.filter(\.eligible).map { entry in
+        let der = try SafeFile.read(system.path(entry.path), limit: 64 << 10)
+        guard SafeFile.sha256(der) == entry.sha256.lowercased(),
+          SecCertificateCreateWithData(nil, der as CFData) != nil
+        else {
+          throw MisoError.invalid("Invalid target X509 certificate")
+        }
+        return (entry.sha256.lowercased(), der)
+      })
+  }
+
+  static func install(
+    _ verified: BaseCAInputs.Verified, certificates: [String: Data],
+    planHash: String, guest: Execution
+  ) throws -> Details {
+    try guest.verifyTrustConfiguration()
     for record in verified.snapshot.files where record.path.hasPrefix("private/") {
       let digest = try guest.run(
         "ca-system-pem-digest",
@@ -115,6 +118,19 @@ public enum BaseCertificates {
         throw MisoError.invalid("Target system PEM differs from snapshot")
       }
     }
+    let scratch = guest.isOffline ? nil : "private/tmp/miso-ca-" + UUID().uuidString
+    if let scratch {
+      guard !(try guest.data.contains(scratch)) else {
+        throw MisoError.invalid("CA scratch exists")
+      }
+      try guest.data.makeDirectories(scratch)
+    }
+    defer {
+      if let scratch {
+        try? FileManager.default.removeItem(at: guest.data.root.appendingPathComponent(scratch))
+      }
+    }
+    let stage = scratch.map { $0 + "/roots" } ?? offlineStage
     guard !(try guest.data.contains(stage)) else {
       throw MisoError.invalid("CA staging directory exists")
     }
@@ -132,8 +148,8 @@ public enum BaseCertificates {
       }
       return CertificatePEM.encode(der)
     }.joined()
-    let trust = "private/tmp/miso-ca-trusted-roots.pem"
-    let empty = "private/tmp/miso-ca-empty-directory"
+    let trust = scratch.map { $0 + "/trusted.pem" } ?? "private/tmp/miso-ca-trusted-roots.pem"
+    let empty = scratch.map { $0 + "/empty" } ?? "private/tmp/miso-ca-empty-directory"
     guard !(try guest.data.contains(trust)), !(try guest.data.contains(empty)) else {
       throw MisoError.invalid("CA control paths already exist")
     }
@@ -153,7 +169,8 @@ public enum BaseCertificates {
         ])
     }
     let filtered = try guest.run(
-      "ca-target-filter", arguments: ["/bin/sh", "-c", filterProgram], capability: .base,
+      "ca-target-filter", arguments: ["/bin/sh", "-c", filterProgram, "miso-ca", "/" + stage],
+      capability: .base,
       timeout: 180)
     let actual = filtered.split(separator: "\n").map(String.init)
     let expected = Set(selected.map { $0.sha256.lowercased() })
@@ -181,29 +198,20 @@ public enum BaseCertificates {
     }
     let pem = merged.keys.sorted().map { CertificatePEM.encode(merged[$0]!) }.joined(
       separator: "\n")
-    try guest.data.write(
-      destination, data: Data(pem.utf8), uid: guest.account.uid, gid: guest.account.gid)
     let python =
       "/opt/homebrew/opt/\(verified.plan.pythonFormula)/bin/\(verified.plan.pythonExecutable)"
-    let count = try guest.run(
-      "ca-target-python",
-      arguments: [
-        python, "-I", "-c",
-        "import ssl; print(ssl.create_default_context().cert_store_stats()['x509_ca'])",
-      ], capability: .base)
-    guard Int(count) == merged.count else {
-      throw MisoError.invalid("Target Python CA count differs")
-    }
+    let fingerprints = merged.keys.sorted()
+    try guest.publish(Data(pem.utf8), fingerprints: fingerprints, python: python)
     return Details(
-      plan: verified.plan, planSHA256: planHash, certificateFingerprints: merged.keys.sorted(),
+      plan: verified.plan, planSHA256: planHash, certificateFingerprints: fingerprints,
       systemRootCount: expected.count,
       bundle: try Artifacts.record(guest.data.path(destination), relativeTo: guest.data.root),
-      detachedPayloadVerified: true,
+      detachedPayloadVerified: guest.isOffline,
       targetOpenSSLVerified: true, targetPythonVerified: true, runtimeTrustParity: false)
   }
 
   private static let filterProgram = """
-    for cert in /opt/homebrew/var/miso-root-certificates/*.pem; do
+    for cert in "$1"/*.pem; do
       /usr/bin/openssl x509 -in "$cert" -checkend 0 -noout >/dev/null 2>&1 || continue
       /usr/bin/openssl x509 -in "$cert" -purpose -noout | /usr/bin/grep -Fq 'SSL server CA : Yes' || continue
       /usr/bin/basename "$cert" .pem

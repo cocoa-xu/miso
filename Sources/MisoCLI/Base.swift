@@ -10,7 +10,7 @@ struct Base: AsyncParsableCommand {
       Bottles.self,
       Ruby.self, Packages.self, Taps.self, GCM.self, Runner.self, Security.self, Settings.self,
       CA.self, PrepareParent.self, PreparePolicy.self,
-      Cleanup.self, Recipe.self, Build.self,
+      Cleanup.self, SettingsGuest.self, CleanupGuest.self, CleanupGuestPlan.self, Recipe.self, Build.self,
     ])
 
   struct PrepareParent: AsyncParsableCommand {
@@ -154,10 +154,60 @@ struct Base: AsyncParsableCommand {
     }
   }
 
+  struct GuestStageOptions: ParsableArguments {
+    @Option var plan: String
+    @Option var planSha256: String
+    @Option var output: String
+    @Option var username = "admin"
+  }
+
+  struct SettingsGuest: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Configure Tart supervision and Spotlight in a booted virtual Mac.")
+    @OptionGroup var stage: GuestStageOptions
+    func run() throws {
+      let cancellation = try CancellationScope()
+      defer { withExtendedLifetime(cancellation) {} }
+      try printJSON(BaseGuestSettings.run(
+        plan: fileURL(stage.plan), planSHA256: stage.planSha256,
+        output: fileURL(stage.output), username: stage.username, cancellation: cancellation.token))
+    }
+  }
+
+  struct CleanupGuest: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Remove Base build caches and verify installed development tools in a booted virtual Mac.")
+    @OptionGroup var stage: GuestStageOptions
+    func run() throws {
+      let cancellation = try CancellationScope()
+      defer { withExtendedLifetime(cancellation) {} }
+      try printJSON(BaseGuestCleanup.run(
+        plan: fileURL(stage.plan), planSHA256: stage.planSha256,
+        output: fileURL(stage.output), username: stage.username, cancellation: cancellation.token))
+    }
+  }
+
+  struct CleanupGuestPlan: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Derive a cleanup plan from a Base recipe and a completed guest certificate journal.")
+    @Option var recipe: String
+    @Option var inputs: String
+    @Option var certificateJournal: String
+    @Option var certificateJournalSha256: String
+    @Option var output: String
+    func run() throws {
+      let cancellation = try CancellationScope()
+      defer { withExtendedLifetime(cancellation) {} }
+      try printJSON(BaseGuestCleanup.plan(
+        recipe: fileURL(recipe), inputs: fileURL(inputs), certificateJournal: fileURL(certificateJournal),
+        certificateJournalSHA256: certificateJournalSha256, output: fileURL(output), cancellation: cancellation.token))
+    }
+  }
+
   struct CA: ParsableCommand {
     static let configuration = CommandConfiguration(
       commandName: "ca", abstract: "Verify or install target-derived certificate bundles.",
-      subcommands: [Verify.self, Install.self])
+      subcommands: [Verify.self, Install.self, InstallGuest.self])
     struct Inputs: ParsableArguments {
       @Option var plan: String
       @Option var inputs: String
@@ -184,6 +234,24 @@ struct Base: AsyncParsableCommand {
         try printJSON(
           BaseCertificates.run(
             source: fileURL(source), plan: fileURL(inputs.plan), inputs: fileURL(inputs.inputs),
+            output: fileURL(output), username: username, cancellation: cancellation.token))
+      }
+    }
+
+    struct InstallGuest: ParsableCommand {
+      static let configuration = CommandConfiguration(
+        abstract: "Install the pinned certificate bundle in a booted virtual Mac.")
+      @OptionGroup var inputs: Inputs
+      @Option var planSha256: String
+      @Option var output: String
+      @Option var username = "admin"
+
+      func run() throws {
+        let cancellation = try CancellationScope()
+        defer { withExtendedLifetime(cancellation) {} }
+        try printJSON(
+          BaseGuestCertificates.install(
+            plan: fileURL(inputs.plan), planSHA256: planSha256, inputs: fileURL(inputs.inputs),
             output: fileURL(output), username: username, cancellation: cancellation.token))
       }
     }
