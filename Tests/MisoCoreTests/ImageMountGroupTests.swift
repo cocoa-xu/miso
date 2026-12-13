@@ -168,11 +168,19 @@ func nativeImageMountLifecycle() throws {
       }
     }
     let audit = try DiskImageSession(image: image, readOnly: true, journal: journal)
-    try audit.withAttachment {
-      let data = try BaseImageStage.mainContainer($0).volume(role: "Data")
-      let mounted = try ImageMounts.mount(
-        data, session: $0, journal: journal, name: "audit", readOnly: true)
-      _ = try BaseImageStage.Account("admin", data: mounted)
+    try audit.withAttachment { session in
+      let container = try BaseImageStage.mainContainer(session)
+      let mounts = ImageMountGroup(session: session, journal: journal)
+      let system = try container.volume(role: "System")
+      try mounts.withMounted(system, name: "system", readOnly: true) { mounted in
+        _ = try mounted.plist("System/Library/CoreServices/SystemVersion.plist")
+      }
+      try ImageMounts.verifyMounts(ImageMounts.mounts(), volume: system, mountPoint: nil)
+      let data = try container.volume(role: "Data")
+      try mounts.withMounted(data, name: "audit", readOnly: true) { mounted in
+        _ = try BaseImageStage.Account("admin", data: mounted)
+      }
+      try ImageMounts.verifyMounts(ImageMounts.mounts(), volume: data, mountPoint: nil)
     }
     try BaseStageWorkspace.requireUnmounted(output)
     let after = try FileMetadata.inspect(source)

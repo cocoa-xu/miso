@@ -287,16 +287,16 @@ public enum BaseBootstrap {
         let writer = try DiskImageSession(image: image, readOnly: false, journal: journal)
         (account, payload) = try writer.withAttachment { session in
           let main = try BaseImageStage.mainContainer(session)
-          let system = try ImageMounts.mount(
-            main.volume(role: "System"), session: session, journal: journal, name: "bootstrap-system",
-            readOnly: true)
-          try requireOfflineTarget(target, archiveTarget: inputs.target, system: system)
+          let mounts = ImageMountGroup(session: session, journal: journal)
+          try mounts.withMounted(main.volume(role: "System"), name: "bootstrap-system", readOnly: true) {
+            try requireOfflineTarget(target, archiveTarget: inputs.target, system: $0)
+          }
           let volume = try main.volume(role: "Data")
-          let data = try ImageMounts.mount(
-            volume, session: session, journal: journal, name: "bootstrap-data", readOnly: false)
           writtenDataVolume = volume.identifier
-          let owner = try BaseImageStage.Account(username, data: data)
-          return (owner, try install(in: data, account: owner))
+          return try mounts.withMounted(volume, name: "bootstrap-data", readOnly: false) { data in
+            let owner = try BaseImageStage.Account(username, data: data)
+            return (owner, try install(in: data, account: owner))
+          }
         }
       } else {
         let root = try BaseExecutionView.prepare(image: image, target: target, journal: journal)
@@ -315,16 +315,16 @@ public enum BaseBootstrap {
         if let writtenDataVolume, volume.identifier != writtenDataVolume {
           throw MisoError.invalid("Data volume changed during bootstrap")
         }
-        let data = try ImageMounts.mount(
-          volume, session: session, journal: journal, name: "bootstrap-audit",
-          readOnly: true)
-        let owner = try BaseImageStage.Account(username, data: data)
-        guard owner.uid == account.uid, owner.gid == account.gid else {
-          throw MisoError.invalid("Target account changed during bootstrap")
+        let mounts = ImageMountGroup(session: session, journal: journal)
+        try mounts.withMounted(volume, name: "bootstrap-audit", readOnly: true) { data in
+          let owner = try BaseImageStage.Account(username, data: data)
+          guard owner.uid == account.uid, owner.gid == account.gid else {
+            throw MisoError.invalid("Target account changed during bootstrap")
+          }
+          try verifyPayload(
+            in: data, entries: payload, uid: owner.uid, gid: owner.gid,
+            cancellation: journal.cancellation)
         }
-        try verifyPayload(
-          in: data, entries: payload, uid: owner.uid, gid: owner.gid,
-          cancellation: journal.cancellation)
       }
       try inputs.verifyUnchanged(cancellation: journal.cancellation)
       return Details(

@@ -10,6 +10,17 @@ final class ImageMountGroup {
     self.journal = journal
   }
 
+  func withMounted<T>(
+    _ volume: APFSTopology.Volume, name: String, readOnly: Bool,
+    _ body: (GuestVolume) throws -> T
+  ) throws -> T {
+    let root = journal.output.appendingPathComponent("mount-\(name)-\(journal.record.commands.count)")
+    try SafeFile.makeDirectory(root)
+    return try withCleanup {
+      try body(mount(volume, name: name, readOnly: readOnly, at: root))
+    }
+  }
+
   func mount(
     _ volume: APFSTopology.Volume, name: String, readOnly: Bool, at root: URL,
     systemOverlay: ImageMounts.SystemOverlay? = nil
