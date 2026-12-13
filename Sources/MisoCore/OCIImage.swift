@@ -116,7 +116,7 @@ struct OCIManifest: Codable, Sendable {
 enum OCIPack {
   static func run(
     source: URL, blobs: URL, labels: [String: String], cancellation: CancellationToken,
-    compression: OCIDiskCompression = .zstd, concurrency: Int = 4
+    compression: OCIDiskCompression = .zstd, concurrency: Int = 4, diskCacheBytes: UInt64 = .max
   ) async throws -> OCIManifest {
     guard (1...16).contains(concurrency) else {
       throw MisoError.invalid("Compression concurrency must be between 1 and 16")
@@ -149,6 +149,7 @@ enum OCIPack {
       throw MisoError.invalid("Unsupported OCI disk size")
     }
     let layerCount = Int((size + OCIManifest.layerBytes - 1) / OCIManifest.layerBytes)
+    var remainingCache = diskCacheBytes
     var compressed = [OCIDescriptor?](repeating: nil, count: layerCount)
     try await withThrowingTaskGroup(of: (Int, OCIDescriptor).self) { group in
       func submit(_ index: Int) {
@@ -166,10 +167,13 @@ enum OCIPack {
       var completed: UInt64 = 0
       while let (index, descriptor) = try await group.next() {
         let temporary = blobs.appendingPathComponent("layer-\(index)")
-        if FileManager.default.fileExists(atPath: descriptor.file(in: blobs).path) {
-          try FileManager.default.removeItem(at: temporary)
-        } else {
+        if descriptor.size <= remainingCache,
+          !FileManager.default.fileExists(atPath: descriptor.file(in: blobs).path)
+        {
           try FileManager.default.moveItem(at: temporary, to: descriptor.file(in: blobs))
+          remainingCache -= descriptor.size
+        } else {
+          try FileManager.default.removeItem(at: temporary)
         }
         compressed[index] = descriptor
         completed += min(OCIManifest.layerBytes, size - UInt64(index) * OCIManifest.layerBytes)
@@ -202,6 +206,25 @@ enum OCIPack {
         "org.cirruslabs.tart.uncompressed-disk-size": String(size),
         "org.cirruslabs.tart.upload-time": ISO8601DateFormatter().string(from: Date()),
       ])
+  }
+
+  static func recreateDiskBlob(
+    _ expected: OCIDescriptor, index: Int, disk: URL, blobs: URL,
+    compression: OCIDiskCompression, cancellation: CancellationToken
+  ) throws {
+    guard
+      let count = expected.annotations?["org.cirruslabs.tart.uncompressed-size"].flatMap(
+        UInt64.init),
+      count > 0, count <= OCIManifest.layerBytes
+    else { throw MisoError.invalid("Invalid disk layer size") }
+    let actual = try compressLayer(
+      source: disk, blobs: blobs, index: index, offset: UInt64(index) * OCIManifest.layerBytes,
+      count: count, compression: compression, cancellation: cancellation)
+    guard actual == expected else {
+      throw MisoError.invalid("Source no longer reproduces the verified disk layer")
+    }
+    try FileManager.default.moveItem(
+      at: blobs.appendingPathComponent("layer-\(index)"), to: expected.file(in: blobs))
   }
 
   private static func compressLayer(

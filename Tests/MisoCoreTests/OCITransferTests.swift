@@ -341,28 +341,51 @@ private final class RegistryProtocol: URLProtocol, @unchecked Sendable {
     defer { temporary.remove() }
     let (fixture, configuration) = setup()
     let (source, bytes) = try source(temporary)
+    let labels = ["org.opencontainers.image.source": "https://example.com/fixture"]
     let receipt = try await OCITransfer.push(
       source: source, reference: "ghcr.io/fixture/image:test",
       output: temporary.url.appendingPathComponent("push"),
-      concurrency: 3, compression: compression,
+      concurrency: 3, compression: compression, diskCacheBytes: 0, labels: labels,
       username: "fixture", password: "secret", configuration: configuration)
     #expect(fixture.lock.withLock { fixture.tokenRequests } >= 2)
     #expect(
       !FileManager.default.fileExists(
         atPath: temporary.url.appendingPathComponent("push/blobs").path))
+    let bounded = try #require(fixture.lock.withLock { fixture.manifest })
+    #expect(receipt.reference == "ghcr.io/fixture/image@sha256:" + SafeFile.sha256(bounded))
     let firstUploads = fixture.lock.withLock { fixture.uploads }
     let repeated = try await OCITransfer.push(
       source: source, reference: "ghcr.io/fixture/image:test",
       output: temporary.url.appendingPathComponent("push-again"),
-      compression: compression,
+      compression: compression, labels: labels,
       username: "fixture", password: "secret", configuration: configuration)
+    let eager = try #require(fixture.lock.withLock { fixture.manifest })
+    #expect(repeated.reference == "ghcr.io/fixture/image@sha256:" + SafeFile.sha256(eager))
+    let annotation = "org.cirruslabs.tart.upload-time"
+    let boundedManifest = try JSON.decode(OCIManifest.self, from: bounded)
+    let boundedTime = try #require(boundedManifest.annotations[annotation])
+    let eagerTime = try #require(JSON.decode(OCIManifest.self, from: eager).annotations[annotation])
+    #expect(
+      String(decoding: eager, as: UTF8.self).replacingOccurrences(of: eagerTime, with: boundedTime)
+        == String(decoding: bounded, as: UTF8.self))
     #expect(repeated.skippedBlobs == firstUploads)
     #expect(fixture.lock.withLock { fixture.uploads } == firstUploads)
+    fixture.lock.withLock {
+      fixture.blobs.removeValue(forKey: boundedManifest.layers[1].digest)
+      fixture.failUpload = true
+    }
+    let repaired = try await OCITransfer.push(
+      source: source, reference: "ghcr.io/fixture/image:test",
+      output: temporary.url.appendingPathComponent("repair"),
+      compression: compression, diskCacheBytes: 0, labels: labels,
+      username: "fixture", password: "secret", configuration: configuration)
+    #expect(repaired.skippedBlobs == firstUploads - 1)
+    #expect(fixture.lock.withLock { !fixture.failUpload && fixture.uploads == firstUploads + 1 })
     fixture.lock.withLock { fixture.downloadFailures = 2 }
     let output = temporary.url.appendingPathComponent("pull")
     let downloaded = try await OCITransfer.pull(
-      reference: repeated.reference, output: output, configuration: configuration)
-    #expect(downloaded.reference == repeated.reference)
+      reference: repaired.reference, output: output, configuration: configuration)
+    #expect(downloaded.reference == repaired.reference)
     #expect(
       try SafeFile.read(output.appendingPathComponent("vm/disk.img"), limit: 4 << 20) == bytes)
     let info = try FileMetadata.inspect(output.appendingPathComponent("vm/disk.img"))
@@ -373,10 +396,54 @@ private final class RegistryProtocol: URLProtocol, @unchecked Sendable {
     let corrupt = temporary.url.appendingPathComponent("corrupt")
     await #expect(throws: (any Error).self) {
       try await OCITransfer.pull(
-        reference: repeated.reference, output: corrupt, configuration: configuration)
+        reference: repaired.reference, output: corrupt, configuration: configuration)
     }
     #expect(!FileManager.default.fileExists(atPath: corrupt.appendingPathComponent("vm").path))
     #expect(!FileManager.default.fileExists(atPath: corrupt.appendingPathComponent("staging").path))
+  }
+
+  @Test func diskCacheBudgetPreservesWorkingSpace() {
+    let layer = OCIManifest.layerBytes + (8 << 20)
+    let available = (128 << 20) + 3 * layer + 100
+    let budget = OCITransfer.diskStaging(available: available, concurrency: 4, limit: .max)
+    #expect(budget.jobs == 3)
+    #expect(budget.cache == 100)
+    #expect(OCITransfer.diskStaging(available: available, concurrency: 4, limit: 19).cache == 19)
+    let small = OCITransfer.diskStaging(available: 1, concurrency: 4, limit: .max)
+    #expect(small.jobs == 1 && small.cache == 0)
+  }
+
+  @Test func uncachedLayerMustMatchTheVerifiedManifestBeforeUpload() async throws {
+    let temporary = try TemporaryDirectory()
+    defer { temporary.remove() }
+    let (source, _) = try source(temporary)
+    let blobs = temporary.url.appendingPathComponent("blobs")
+    let disk = source.appendingPathComponent("disk.img")
+    let resize = try FileHandle(forWritingTo: disk)
+    try resize.truncate(atOffset: OCIManifest.layerBytes + 19)
+    try resize.close()
+    let cancel = try CancellationToken()
+    let manifest = try await OCIPack.run(
+      source: source, blobs: blobs, labels: [:], cancellation: cancel, diskCacheBytes: 0)
+    #expect(manifest.layers.count == 4)
+    let tail = manifest.layers[2]
+    #expect(!FileManager.default.fileExists(atPath: tail.file(in: blobs).path))
+    try OCIPack.recreateDiskBlob(
+      tail, index: 1, disk: disk, blobs: blobs, compression: .zstd, cancellation: cancel)
+    let layer = manifest.layers[1]
+    #expect(!FileManager.default.fileExists(atPath: layer.file(in: blobs).path))
+    try OCIPack.recreateDiskBlob(
+      layer, index: 0, disk: disk, blobs: blobs, compression: .zstd, cancellation: cancel)
+    #expect(try Artifacts.record(layer.file(in: blobs), relativeTo: blobs).bytes == layer.size)
+    try FileManager.default.removeItem(at: layer.file(in: blobs))
+    let changed = try FileHandle(forWritingTo: disk)
+    try changed.write(contentsOf: Data("changed".utf8))
+    try changed.close()
+    #expect(throws: (any Error).self) {
+      try OCIPack.recreateDiskBlob(
+        layer, index: 0, disk: disk, blobs: blobs, compression: .zstd, cancellation: cancel)
+    }
+    #expect(!FileManager.default.fileExists(atPath: layer.file(in: blobs).path))
   }
 
   @Test func uploadFailureNeverPublishesManifestOrRemovesSource() async throws {

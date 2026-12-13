@@ -10,9 +10,20 @@ public enum OCITransfer {
     public let vmStarted: Bool
   }
 
+  static func diskStaging(available: UInt64, concurrency: Int, limit: UInt64) -> (
+    jobs: Int, cache: UInt64
+  ) {
+    let metadataBytes: UInt64 = 128 << 20
+    let layerBytes = OCIManifest.layerBytes + (8 << 20)
+    let usable = available > metadataBytes ? available - metadataBytes : 0
+    let jobs = min(UInt64(concurrency), max(1, usable / layerBytes))
+    let working = jobs * layerBytes
+    return (Int(jobs), min(limit, usable > working ? usable - working : 0))
+  }
+
   public static func push(
     source: URL, reference: String, output: URL, concurrency: Int = 4,
-    compression: OCIDiskCompression = .zstd,
+    compression: OCIDiskCompression = .zstd, diskCacheBytes: UInt64? = nil,
     labels: [String: String] = [:], username: String?, password: String?,
     cancellation: CancellationToken? = nil,
     configuration: URLSessionConfiguration = .ephemeral
@@ -34,9 +45,18 @@ public enum OCITransfer {
         let probe = try await registry.request("GET", url: reference.url("tags/list?n=1"))
         try registry.require(probe.http, codes: [200, 404])
       }
+      var staging = (jobs: concurrency, cache: UInt64.max)
+      if let diskCacheBytes {
+        staging = diskStaging(
+          available: try Artifacts.availableSpace(at: journal.output), concurrency: concurrency,
+          limit: diskCacheBytes)
+        BuildProgress.write(
+          "Disk layer cache: up to \(TransferProgress.size(Double(staging.cache))), \(staging.jobs) concurrent jobs"
+        )
+      }
       let manifest = try await OCIPack.run(
         source: source, blobs: blobs, labels: labels, cancellation: journal.cancellation,
-        compression: compression, concurrency: concurrency)
+        compression: compression, concurrency: staging.jobs, diskCacheBytes: staging.cache)
       _ = try manifest.validate()
       let data = try JSON.encode(manifest)
       let digest = "sha256:" + SafeFile.sha256(data)
@@ -54,7 +74,18 @@ public enum OCITransfer {
       let progress = TransferProgress("Upload", total: Int64(transferred))
       progress.start()
       defer { progress.stop() }
-      try await parallel(missing, concurrency: concurrency) { blob in
+      let cancellation = journal.cancellation
+      let diskIndices = Dictionary(
+        manifest.layers.dropFirst().dropLast().enumerated().map { ($0.element.digest, $0.offset) },
+        uniquingKeysWith: { first, _ in first })
+      try await parallel(missing, concurrency: staging.jobs) { blob in
+        if let index = diskIndices[blob.digest],
+          !FileManager.default.fileExists(atPath: blob.file(in: blobs).path)
+        {
+          try OCIPack.recreateDiskBlob(
+            blob, index: index, disk: source.appendingPathComponent("disk.img"), blobs: blobs,
+            compression: compression, cancellation: cancellation)
+        }
         let id = UUID()
         try await registry.retry(progress: progress, id: id) {
           if try await registry.contains(blob) { return }

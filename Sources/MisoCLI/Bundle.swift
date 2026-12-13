@@ -23,6 +23,9 @@ struct Bundle: AsyncParsableCommand {
     @Argument(help: "ghcr.io/owner/image:tag") var reference: String
     @Option var output: String
     @Option(help: "Concurrent compression jobs and transfers (1–16).") var concurrency = 4
+    @Option(
+      help: "Maximum compressed disk layer cache size in bytes (unlimited by default).")
+    var diskCacheBytes: UInt64?
     @Option(help: "Disk compression: zstd (level 9) or lz4 (Tart-compatible).")
     var compression: OCIDiskCompression = .zstd
     @Option(name: .customLong("label"), help: "OCI image label: key=value.") var labels: [String] =
@@ -42,7 +45,8 @@ struct Bundle: AsyncParsableCommand {
       try printJSON(
         await OCITransfer.push(
           source: fileURL(directory), reference: reference, output: fileURL(output),
-          concurrency: concurrency, compression: compression, labels: parsed,
+          concurrency: concurrency, compression: compression, diskCacheBytes: diskCacheBytes,
+          labels: parsed,
           username: environment["MISO_REGISTRY_USERNAME"],
           password: environment["MISO_REGISTRY_PASSWORD"],
           cancellation: cancellation.token))

@@ -239,6 +239,13 @@ four concurrent jobs; set `--concurrency 1` through `16` to adjust. Progress sho
 download speed. Temporary transfer data is removed automatically. No Tart executable
 or VM is needed.
 
+By default, a push stages all compressed blobs before upload. On disks with limited
+free space, use `--disk-cache-bytes 0` to retain only active disk layers, or set a
+byte limit to cache some completed layers. The cache excludes metadata and up to
+520 MiB per active worker. MISO recreates missing uncached layers and checks their
+compressed and uncompressed digests before uploading. It publishes the manifest
+after every blob is available in the registry.
+
 To reuse an exported parent, import it with its original MISO manifest. Optional
 `--disk-bytes` expands the clone and its APFS container while preserving Recovery:
 

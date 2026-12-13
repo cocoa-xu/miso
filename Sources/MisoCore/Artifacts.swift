@@ -100,14 +100,19 @@ enum Artifacts {
     }
   }
 
-  static func requireSpace(_ bytes: UInt64, at directory: URL) throws {
+  static func availableSpace(at directory: URL) throws -> UInt64 {
     var info = statfs()
     guard statfs(directory.path, &info) == 0 else {
       throw MisoError.system("Inspect available space", errno)
     }
     let (available, overflow) = UInt64(info.f_bavail).multipliedReportingOverflow(
       by: UInt64(info.f_bsize))
-    guard !overflow, available >= bytes else {
+    guard !overflow else { throw MisoError.invalid("Workspace capacity exceeds UInt64") }
+    return available
+  }
+
+  static func requireSpace(_ bytes: UInt64, at directory: URL) throws {
+    guard try availableSpace(at: directory) >= bytes else {
       throw MisoError.invalid("Insufficient workspace capacity; requires \(bytes) available bytes")
     }
   }
