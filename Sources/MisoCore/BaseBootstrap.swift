@@ -211,6 +211,18 @@ public enum BaseBootstrap {
     else { throw MisoError.invalid("Homebrew archive or mounted System differs from target") }
   }
 
+  static func requireIndependentDataVolume(_ target: UUID) throws {
+    let host = URL(fileURLWithPath: "/System/Volumes/Data")
+    let values = try host.resourceValues(forKeys: [.volumeUUIDStringKey])
+    guard let id = values.volumeUUIDString.flatMap(UUID.init(uuidString:)) else {
+      throw MisoError.invalid("Unable to identify the builder's Data volume")
+    }
+    guard target != id else {
+      throw MisoError.invalid(
+        "Target Data volume shares the builder's volume UUID (\(id)). Use an independently restored builder.")
+    }
+  }
+
   static func verifyPayload(
     in data: GuestVolume, entries: [BaseInputArchive.Entry], uid: uid_t, gid: gid_t,
     cancellation: CancellationToken? = nil
@@ -287,11 +299,12 @@ public enum BaseBootstrap {
         let writer = try DiskImageSession(image: image, readOnly: false, journal: journal)
         (account, payload) = try writer.withAttachment { session in
           let main = try BaseImageStage.mainContainer(session)
+          let volume = try main.volume(role: "Data")
+          try requireIndependentDataVolume(volume.identifier)
           let mounts = ImageMountGroup(session: session, journal: journal)
           try mounts.withMounted(main.volume(role: "System"), name: "bootstrap-system", readOnly: true) {
             try requireOfflineTarget(target, archiveTarget: inputs.target, system: $0)
           }
-          let volume = try main.volume(role: "Data")
           writtenDataVolume = volume.identifier
           return try mounts.withMounted(volume, name: "bootstrap-data", readOnly: false) { data in
             let owner = try BaseImageStage.Account(username, data: data)

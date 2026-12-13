@@ -134,6 +134,14 @@ private func fixture(in directory: TemporaryDirectory) throws -> (
   #expect(try String(contentsOf: directory.url.appendingPathComponent("result"), encoding: .utf8) == "verified\n")
 }
 
+@Test func offlineBootstrapRejectsTheBuildersDataVolume() throws {
+  let root = URL(fileURLWithPath: "/System/Volumes/Data")
+  let values = try root.resourceValues(forKeys: [.volumeUUIDStringKey])
+  let host = try #require(values.volumeUUIDString.flatMap(UUID.init(uuidString:)))
+  #expect(throws: MisoError.self) { try BaseBootstrap.requireIndependentDataVolume(host) }
+  try BaseBootstrap.requireIndependentDataVolume(UUID())
+}
+
 @Test(arguments: [
   MacOSRelease(version: "26.6", build: "25G72"),
   MacOSRelease(version: "26.6.1", build: "25G76"),
