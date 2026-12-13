@@ -48,7 +48,7 @@ struct Base: AsyncParsableCommand {
 
 
   struct SoftwareLayerOptions: ParsableArguments {
-    @Option(help: "Use a qualified 25G76 bottle layer from this directory.") var softwareLayer: String?
+    @Option(help: "Use a qualified Tahoe bottle layer from this directory.") var softwareLayer: String?
     @Option(help: "SHA-256 of the authorized layer-manifest.json.") var softwareLayerSha256: String?
 
     func request(recipe: URL?) throws -> BottleSoftwareLayer? {

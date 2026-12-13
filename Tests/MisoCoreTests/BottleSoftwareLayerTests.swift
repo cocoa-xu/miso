@@ -20,12 +20,13 @@ import Testing
   let selected = try #require(
     try BottleSoftwareLayer.optional(directory: temporary.url, sha256: hash, recipe: recipe))
   try selected.requireRecipe(hash, target: .init(version: "26.6.1", build: "25G76"))
+  try selected.requireRecipe(hash, target: .init(version: "26.6", build: "25G72"))
   #expect(throws: (any Error).self) {
-    try selected.requireRecipe(hash, target: .init(version: "26.6", build: "25G72"))
+    try selected.requireRecipe(hash, target: .init(version: "26.6.1", build: "25G72"))
   }
   #expect(throws: (any Error).self) {
     try selected.requireRecipe(
-      String(repeating: "0", count: 64), target: BottleSoftwareLayer.target)
+      String(repeating: "0", count: 64), target: .init(version: "26.6", build: "25G72"))
   }
 }
 

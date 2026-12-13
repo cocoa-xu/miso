@@ -4,7 +4,9 @@ import Foundation
 public struct BottleSoftwareLayer: Sendable {
   let directory: URL
   let sha256: String
-  static let target = MacOSRelease(version: "26.6.1", build: "25G76")
+  static func supported(_ target: MacOSRelease) -> Bool {
+    target == MacOSRelease(version: "26.6.1", build: "25G76") || target == MacOSRelease(version: "26.6", build: "25G72")
+  }
   let recipe: URL
   static let files: Set<String> = [
     "software.pax", "approval.json", "approved-paths.jsonl.gz", "source-receipt.json",
@@ -30,7 +32,7 @@ public struct BottleSoftwareLayer: Sendable {
   }
 
   func requireRecipe(_ hash: String, target: MacOSRelease) throws {
-    guard hash == (try SafeFile.sha256(recipe)), target == Self.target else {
+    guard hash == (try SafeFile.sha256(recipe)), Self.supported(target) else {
       throw MisoError.invalid("Software factory recipe or target differs")
     }
   }
@@ -73,7 +75,7 @@ public struct BottleSoftwareLayer: Sendable {
       m.files.count == Self.files.count, Set(m.files.map(\.path)) == Self.files,
       m.sourceReceiptSHA256 == m.files.first(where: { $0.path == "source-receipt.json" })?.sha256
     else {
-      throw MisoError.invalid("Bottle layer does not match the original 25G76 source or selection")
+      throw MisoError.invalid("Bottle layer does not match the original source or selection")
     }
     try SafeFile.makeDirectory(snapshot)
     try SafeFile.writeNew(bytes, to: snapshot.appendingPathComponent("layer-manifest.json"))
@@ -98,7 +100,7 @@ public struct BottleSoftwareLayer: Sendable {
       source: source, output: output, operation: "base-bottles", cancellation: cancellation
     ) {
       bundle, target, journal in
-      guard target == Self.target, target == selection.target else {
+      guard Self.supported(target), target == selection.target else {
         throw MisoError.invalid("Invalid layer target")
       }
       let snapshot = output.appendingPathComponent("software-layer")
