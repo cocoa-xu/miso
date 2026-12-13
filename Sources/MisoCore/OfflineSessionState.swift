@@ -166,7 +166,7 @@ enum OfflineSessionState {
 
   static func apply(
     system: GuestVolume, data: GuestVolume, target: MacOSRelease,
-    username: String, screenSharing: Bool
+    username: String, pregrantScreenRecording: Bool
   ) throws -> [ImageBundle.FileRecord] {
     guard let profile = try profile(for: target) else { return [] }
     let account = try BaseImageStage.Account(username, data: data)
@@ -186,7 +186,7 @@ enum OfflineSessionState {
       throw MisoError.invalid("Login session state readback differs")
     }
     var files = [path]
-    if screenSharing {
+    if pregrantScreenRecording {
       let requirement = try screenSharingRequirement(for: target)!
       let url = try data.path(databasePath, createParents: true)
       try seed(url, schema: schema, version: profile.schemaVersion, requirement: requirement)

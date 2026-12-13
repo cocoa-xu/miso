@@ -165,7 +165,8 @@ enum OfflineAccount {
     try configureRemote(data: data, configuration: configuration, user: identifier)
     _ = try OfflineSessionState.apply(
       system: system, data: data, target: profile.release,
-      username: configuration.username, screenSharing: configuration.screenSharing)
+      username: configuration.username,
+      pregrantScreenRecording: configuration.screenSharingPolicyServices.contains("ScreenCapture"))
     if configuration.passwordlessSudo {
       try data.write(
         "private/etc/sudoers.d/ci-user",
@@ -222,7 +223,7 @@ enum OfflineAccount {
         "Library/Preferences/com.apple.VNCSettings.txt",
         data: vncPassword(configuration.vncPassword), mode: 0o600)
       let policy = Dictionary(
-        uniqueKeysWithValues: ["ScreenCapture", "PostEvent"].map {
+        uniqueKeysWithValues: configuration.screenSharingPolicyServices.map {
           (
             $0,
             [

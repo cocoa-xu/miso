@@ -31,7 +31,10 @@ miso config defaults > image.json
 ```
 
 Edit `image.json` to set the account and image options. Default credentials are
-`admin/admin`. Provide the target IPSW and matching Command Line Tools packages:
+`admin/admin`. Set `"require_screen_recording_consent": true` for a fresh
+restore to leave screen recording under macOS consent, including for the
+screen sharing service. Remote Login and Screen Sharing can still be enabled
+independently. Provide the target IPSW and matching Command Line Tools packages:
 
 ```sh
 miso config check image.json

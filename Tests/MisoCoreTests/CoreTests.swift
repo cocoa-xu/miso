@@ -68,6 +68,29 @@ func unsafePaths(_ path: String) {
   #expect(throws: (any Error).self) { try config.validate() }
 }
 
+@Test func screenRecordingConsentPreservesRemoteServices() throws {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  var configuration = ImageConfiguration()
+  let legacy = try JSONEncoder().encode(configuration)
+  try legacy.write(to: file)
+  #expect(try ImageConfiguration.read(file) == configuration)
+  #expect(configuration.screenSharingPolicyServices.contains("ScreenCapture"))
+
+  configuration.requireScreenRecordingConsent = true
+  try JSONEncoder().encode(configuration).write(to: file)
+  let consent = try ImageConfiguration.read(file)
+  #expect(consent.screenSharing && consent.remoteLogin)
+  #expect(consent.screenSharingPolicyServices == ["PostEvent"])
+  configuration.screenSharing = false
+  #expect(configuration.screenSharingPolicyServices.isEmpty)
+
+  var object = try #require(JSONSerialization.jsonObject(with: legacy) as? [String: Any])
+  object["require_screen_recording_consent"] = NSNull()
+  try JSONSerialization.data(withJSONObject: object).write(to: file)
+  #expect(throws: (any Error).self) { try ImageConfiguration.read(file) }
+}
+
 @Test func templateActions() throws {
   func entry(_ value: String) -> [String: JSONValue] {
     ["flags": .integer(0), "xattrs": .object([:]), "sha256": .string(value)]

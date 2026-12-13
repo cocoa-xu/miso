@@ -14,6 +14,7 @@ public struct ImageConfiguration: Codable, Equatable, Sendable {
   public var includeLinuxTranslation = false
   public var remoteLogin = true
   public var screenSharing = true
+  public var requireScreenRecordingConsent: Bool?
   public var vncPassword = "admin"
   public var passwordlessSudo = true
   public var gatekeeperEnabled = false
@@ -21,6 +22,11 @@ public struct ImageConfiguration: Codable, Equatable, Sendable {
   public var desktopDefaults = true
 
   public init() {}
+
+  var screenSharingPolicyServices: [String] {
+    guard screenSharing else { return [] }
+    return requireScreenRecordingConsent == true ? ["PostEvent"] : ["ScreenCapture", "PostEvent"]
+  }
 
   enum CodingKeys: String, CodingKey, CaseIterable {
     case schemaVersion = "schema_version"
@@ -33,6 +39,7 @@ public struct ImageConfiguration: Codable, Equatable, Sendable {
     case includeLinuxTranslation = "include_linux_translation"
     case remoteLogin = "remote_login"
     case screenSharing = "screen_sharing"
+    case requireScreenRecordingConsent = "require_screen_recording_consent"
     case vncPassword = "vnc_password"
     case passwordlessSudo = "passwordless_sudo"
     case gatekeeperEnabled = "gatekeeper_enabled"
@@ -42,8 +49,11 @@ public struct ImageConfiguration: Codable, Equatable, Sendable {
 
   public static func read(_ url: URL) throws -> Self {
     let data = try SafeFile.read(url, limit: 1 << 20)
+    let optionalKey = CodingKeys.requireScreenRecordingConsent.rawValue
+    let keys = Set(CodingKeys.allCases.map(\.rawValue))
     guard let dictionary = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-      Set(dictionary.keys) == Set(CodingKeys.allCases.map(\.rawValue))
+      Set(dictionary.keys).union([optionalKey]) == keys,
+      !(dictionary[optionalKey] is NSNull)
     else {
       throw MisoError.invalid("Configuration must contain exactly the schema's keys")
     }
