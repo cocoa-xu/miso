@@ -409,3 +409,53 @@ func executionLibrariesAreRecognizedWithoutBecomingExecutable(_ kind: BaseExecut
   #expect(throws: MisoError.self) { try AppleCode.validate(file, scope: .executable) }
   #expect(throws: MisoError.self) { try AppleCode.validateLocalTool(file, scope: .executable) }
 }
+
+@Test func cryptexLookupUsesTheMountedPrebootPath() throws {
+  let staging = URL(fileURLWithPath: "/private/var/tmp").appendingPathComponent(UUID().uuidString)
+  try SafeFile.makeDirectory(staging)
+  defer { try? FileManager.default.removeItem(at: staging) }
+  let preboot = staging.appendingPathComponent("Preboot")
+  let group = preboot.appendingPathComponent(UUID().uuidString)
+  let current = group.appendingPathComponent("cryptex1/current")
+  try FileManager.default.createDirectory(at: current, withIntermediateDirectories: true)
+  try SafeFile.makeDirectory(preboot.appendingPathComponent(UUID().uuidString))
+  let volume = try GuestVolume(preboot)
+  #expect(throws: MisoError.invalid("Missing or ambiguous OS Cryptex")) {
+    try GuestExecution.osCryptex(in: volume)
+  }
+  let image = current.appendingPathComponent("os.dmg")
+  try SafeFile.writeNew(Data(), to: image)
+  let found = try GuestExecution.osCryptex(in: volume)
+  #expect(found.path == image.path)
+  try SafeFile.requireNoSymlinks(found)
+
+  let archived = current.appendingPathComponent("archived.dmg")
+  try FileManager.default.moveItem(at: image, to: archived)
+  try FileManager.default.createSymbolicLink(
+    atPath: image.path, withDestinationPath: archived.lastPathComponent)
+  #expect(try GuestExecution.osCryptex(in: volume).path == archived.path)
+
+  let duplicate = preboot.appendingPathComponent("\(UUID().uuidString)/cryptex1/current")
+  try FileManager.default.createDirectory(at: duplicate, withIntermediateDirectories: true)
+  try SafeFile.writeNew(Data(), to: duplicate.appendingPathComponent("os.dmg"))
+  #expect(throws: MisoError.invalid("Missing or ambiguous OS Cryptex")) {
+    try GuestExecution.osCryptex(in: volume)
+  }
+}
+
+@Test func cryptexLookupRejectsAFileInASiblingDirectory() throws {
+  let temporary = try TemporaryDirectory()
+  defer { temporary.remove() }
+  let preboot = temporary.url.appendingPathComponent("Preboot")
+  let cryptex = preboot.appendingPathComponent("\(UUID().uuidString)/cryptex1")
+  try FileManager.default.createDirectory(at: cryptex, withIntermediateDirectories: true)
+  let sibling = temporary.url.appendingPathComponent("Preboot-old")
+  try SafeFile.makeDirectory(sibling)
+  try SafeFile.writeNew(Data(), to: sibling.appendingPathComponent("os.dmg"))
+  try FileManager.default.createSymbolicLink(
+    atPath: cryptex.appendingPathComponent("current").path, withDestinationPath: sibling.path)
+  let volume = try GuestVolume(preboot)
+  #expect(throws: MisoError.invalid("OS Cryptex escapes Preboot")) {
+    try GuestExecution.osCryptex(in: volume)
+  }
+}
