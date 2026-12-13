@@ -133,3 +133,72 @@ private func fixture(in directory: TemporaryDirectory) throws -> (
   #expect(try BaseInputArchive.inventory(prefix) == before)
   #expect(try String(contentsOf: directory.url.appendingPathComponent("result"), encoding: .utf8) == "verified\n")
 }
+
+@Test(arguments: [
+  MacOSRelease(version: "26.6", build: "25G72"),
+  MacOSRelease(version: "26.6.1", build: "25G76"),
+])
+func offlineBootstrapRequiresExactSystemAndArchive(_ target: MacOSRelease) throws {
+  #expect(BaseBootstrap.usesOfflineBootstrap(target))
+  let directory = try TemporaryDirectory()
+  defer { directory.remove() }
+  let system = try GuestVolume(directory.url)
+  let file = try system.path("System/Library/CoreServices/SystemVersion.plist", createParents: true)
+  let plist = try PropertyListSerialization.data(
+    fromPropertyList: ["ProductVersion": target.version, "ProductBuildVersion": target.build],
+    format: .binary, options: 0)
+  try SafeFile.writeNew(plist, to: file)
+  try BaseBootstrap.requireOfflineTarget(target, archiveTarget: target, system: system)
+  for other in [
+    MacOSRelease(version: target.version, build: "25G77"),
+    MacOSRelease(version: "26.6.2", build: target.build),
+  ] {
+    #expect(!BaseBootstrap.usesOfflineBootstrap(other))
+    #expect(throws: MisoError.self) {
+      try BaseBootstrap.requireOfflineTarget(target, archiveTarget: other, system: system)
+    }
+    #expect(throws: MisoError.self) {
+      try BaseBootstrap.requireOfflineTarget(other, archiveTarget: other, system: system)
+    }
+  }
+}
+
+@Test func detachedBootstrapAuditChecksContentAndOwner() throws {
+  let directory = try TemporaryDirectory()
+  defer { directory.remove() }
+  let (archive, _, _, _) = try fixture(in: directory)
+  let staged = directory.url.appendingPathComponent("stage")
+  _ = try BaseBootstrap.stage(archive: archive, output: staged)
+  let data = try GuestVolume(staged.appendingPathComponent("payload"))
+  let inventory = try JSON.read(
+    [BaseInputArchive.Entry].self, from: staged.appendingPathComponent("bootstrap-payload.json"))
+  try BaseBootstrap.verifyPayload(in: data, entries: inventory, uid: getuid(), gid: getgid())
+  #expect(throws: MisoError.self) {
+    try BaseBootstrap.verifyPayload(in: data, entries: inventory, uid: getuid() + 1, gid: getgid())
+  }
+  try SafeFile.replace(
+    Data("changed".utf8), at: data.path("opt/homebrew/Library/Taps/homebrew/homebrew-core/fixture"))
+  #expect(throws: MisoError.self) {
+    try BaseBootstrap.verifyPayload(in: data, entries: inventory, uid: getuid(), gid: getgid())
+  }
+}
+
+@Test func bootstrapReceiptDistinguishesRuntimeObservationsFromPinnedInputs() throws {
+  func fields(_ observed: (brew: String, ruby: String)?) throws -> [String: Any] {
+    let receipt = BaseBootstrap.Details(
+      archiveSHA256: String(repeating: "a", count: 64), expectedRuby: "4.0.10",
+      observed: observed, inputEntries: 4, payloadEntries: 7)
+    return try #require(JSONSerialization.jsonObject(with: JSON.encode(receipt)) as? [String: Any])
+  }
+  let staged = try fields(nil)
+  #expect(staged["executionControlsVerified"] as? Bool == false)
+  #expect(staged["detachedPayloadVerified"] as? Bool == true)
+  #expect(staged["packagesInstalled"] as? Bool == false)
+  #expect(staged["expectedPortableRubyVersion"] as? String == "4.0.10")
+  #expect(staged["homebrewVersion"] == nil && staged["portableRubyVersion"] == nil)
+  let legacy = try fields(("Homebrew 7.1.0", "4.0.10"))
+  #expect(legacy["executionControlsVerified"] as? Bool == true)
+  #expect(legacy["homebrewVersion"] as? String == "Homebrew 7.1.0")
+  #expect(legacy["portableRubyVersion"] as? String == "4.0.10")
+  #expect(legacy["expectedPortableRubyVersion"] == nil)
+}

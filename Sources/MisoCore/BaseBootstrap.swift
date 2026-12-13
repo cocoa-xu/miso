@@ -10,13 +10,29 @@ public enum BaseBootstrap {
 
   public struct Details: Codable {
     public let archiveSHA256: String
-    public let homebrewVersion: String
-    public let portableRubyVersion: String
+    public let homebrewVersion: String?
+    public let portableRubyVersion: String?
+    public let expectedPortableRubyVersion: String?
     public let inputEntries: Int
     public let payloadEntries: Int
     public let detachedPayloadVerified: Bool
     public let executionControlsVerified: Bool
     public let packagesInstalled: Bool
+
+    init(
+      archiveSHA256: String, expectedRuby: String, observed: (brew: String, ruby: String)?,
+      inputEntries: Int, payloadEntries: Int
+    ) {
+      self.archiveSHA256 = archiveSHA256
+      homebrewVersion = observed?.brew
+      portableRubyVersion = observed?.ruby
+      expectedPortableRubyVersion = observed == nil ? expectedRuby : nil
+      self.inputEntries = inputEntries
+      self.payloadEntries = payloadEntries
+      detachedPayloadVerified = true
+      executionControlsVerified = observed != nil
+      packagesInstalled = false
+    }
   }
 
   public struct StagedPayload: Codable {
@@ -181,6 +197,31 @@ public enum BaseBootstrap {
     }
   }
 
+  static func usesOfflineBootstrap(_ target: MacOSRelease) -> Bool {
+    target == MacOSRelease(version: "26.6", build: "25G72")
+      || target == MacOSRelease(version: "26.6.1", build: "25G76")
+  }
+
+  static func requireOfflineTarget(
+    _ target: MacOSRelease, archiveTarget: MacOSRelease, system: GuestVolume
+  ) throws {
+    let version = try system.plist("System/Library/CoreServices/SystemVersion.plist")
+    guard archiveTarget == target, version["ProductVersion"] as? String == target.version,
+      version["ProductBuildVersion"] as? String == target.build
+    else { throw MisoError.invalid("Homebrew archive or mounted System differs from target") }
+  }
+
+  static func verifyPayload(
+    in data: GuestVolume, entries: [BaseInputArchive.Entry], uid: uid_t, gid: gid_t,
+    cancellation: CancellationToken? = nil
+  ) throws {
+    let prefix = try data.directory("opt/homebrew").url
+    guard try BaseInputArchive.inventory(prefix, cancellation: cancellation) == entries else {
+      throw MisoError.invalid("Detached Homebrew payload verification failed")
+    }
+    try BaseFileTree.requireOwnership(prefix, entries: entries, uid: uid, gid: gid)
+  }
+
   public static func run(
     source: URL, archive: URL, output: URL, username: String = "admin",
     cancellation: CancellationToken? = nil
@@ -191,17 +232,12 @@ public enum BaseBootstrap {
     ) { bundle, target, journal in
       try journal.setMetadata("inputArchiveSHA256", value: inputs.archiveSHA256)
       let image = bundle.appendingPathComponent("disk.img")
-      let root = try BaseExecutionView.prepare(image: image, target: target, journal: journal)
-      var homebrewVersion = ""
-      var portableRubyVersion = ""
-      var accountIdentity: [UInt32] = []
-      let payload = try GuestExecution.withSession(
-        image: image, root: root, username: username, journal: journal
-      ) { guest in
-        let data = guest.data
+      var observed: (brew: String, ruby: String)?
+      var writtenDataVolume: UUID?
+      func install(
+        in data: GuestVolume, account: BaseImageStage.Account, guest: GuestExecution? = nil
+      ) throws -> [BaseInputArchive.Entry] {
         try CommandLineTools.requireGuestAccess(data)
-        let account = guest.account
-        accountIdentity = [account.uid, account.gid]
         let prefix = try inputs.materialize(
           in: data, uid: account.uid, gid: account.gid, cancellation: journal.cancellation)
         for relative in [
@@ -213,63 +249,87 @@ public enum BaseBootstrap {
             throw MisoError.system("Set Homebrew directory ownership", errno)
           }
         }
-        try guest.verifyControls(target: target)
-        portableRubyVersion = try guest.run(
-          "portable-ruby-version",
-          arguments: [
-            "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby", "-e",
-            "print RUBY_VERSION",
-          ])
-        guard portableRubyVersion == inputs.rubyVersion.runtime else {
-          throw MisoError.invalid("Executed portable Ruby version mismatch")
-        }
-        try guest.run(
-          "guest-network-denial",
-          arguments: [
-            "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby", "-rsocket",
-            "-e",
-            "begin; TCPSocket.new('127.0.0.1', 9); exit 2; rescue Errno::EPERM, Errno::EACCES; puts 'network-denied'; end",
-          ])
-        homebrewVersion = try guest.run(
-          "homebrew-version",
-          arguments: GuestExecution.brewArguments(["--version"], username: username),
-          capability: .base)
-        guard homebrewVersion.hasPrefix("Homebrew ") else {
-          throw MisoError.invalid("Unexpected Homebrew version output")
+        if let guest {
+          try guest.verifyControls(target: target)
+          let portableRubyVersion = try guest.run(
+            "portable-ruby-version",
+            arguments: [
+              "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby", "-e",
+              "print RUBY_VERSION",
+            ])
+          guard portableRubyVersion == inputs.rubyVersion.runtime else {
+            throw MisoError.invalid("Executed portable Ruby version mismatch")
+          }
+          try guest.run(
+            "guest-network-denial",
+            arguments: [
+              "/opt/homebrew/Library/Homebrew/vendor/portable-ruby/current/bin/ruby", "-rsocket",
+              "-e",
+              "begin; TCPSocket.new('127.0.0.1', 9); exit 2; rescue Errno::EPERM, Errno::EACCES; puts 'network-denied'; end",
+            ])
+          let homebrewVersion = try guest.run(
+            "homebrew-version",
+            arguments: GuestExecution.brewArguments(["--version"], username: username),
+            capability: .base)
+          guard homebrewVersion.hasPrefix("Homebrew ") else {
+            throw MisoError.invalid("Unexpected Homebrew version output")
+          }
+          observed = (homebrewVersion, portableRubyVersion)
         }
         let inventory = try BaseInputArchive.inventory(prefix, cancellation: journal.cancellation)
         try BaseFileTree.requireOwnership(
           prefix, entries: inventory, uid: account.uid, gid: account.gid)
         return inventory
       }
+      let account: BaseImageStage.Account
+      let payload: [BaseInputArchive.Entry]
+      if usesOfflineBootstrap(target) {
+        let writer = try DiskImageSession(image: image, readOnly: false, journal: journal)
+        (account, payload) = try writer.withAttachment { session in
+          let main = try BaseImageStage.mainContainer(session)
+          let system = try ImageMounts.mount(
+            main.volume(role: "System"), session: session, journal: journal, name: "bootstrap-system",
+            readOnly: true)
+          try requireOfflineTarget(target, archiveTarget: inputs.target, system: system)
+          let volume = try main.volume(role: "Data")
+          let data = try ImageMounts.mount(
+            volume, session: session, journal: journal, name: "bootstrap-data", readOnly: false)
+          writtenDataVolume = volume.identifier
+          let owner = try BaseImageStage.Account(username, data: data)
+          return (owner, try install(in: data, account: owner))
+        }
+      } else {
+        let root = try BaseExecutionView.prepare(image: image, target: target, journal: journal)
+        (account, payload) = try GuestExecution.withSession(
+          image: image, root: root, username: username, journal: journal
+        ) { guest in
+          (guest.account, try install(in: guest.data, account: guest.account, guest: guest))
+        }
+      }
       try SafeFile.writeNew(
         JSON.encode(payload), to: output.appendingPathComponent("bootstrap-payload.json"))
       let audit = try DiskImageSession(image: image, readOnly: true, journal: journal)
       try audit.withAttachment { session in
         let main = try BaseImageStage.mainContainer(session)
+        let volume = try main.volume(role: "Data")
+        if let writtenDataVolume, volume.identifier != writtenDataVolume {
+          throw MisoError.invalid("Data volume changed during bootstrap")
+        }
         let data = try ImageMounts.mount(
-          main.volume(role: "Data"), session: session, journal: journal, name: "bootstrap-audit",
+          volume, session: session, journal: journal, name: "bootstrap-audit",
           readOnly: true)
-        let account = try BaseImageStage.Account(username, data: data)
-        guard [account.uid, account.gid] == accountIdentity else {
+        let owner = try BaseImageStage.Account(username, data: data)
+        guard owner.uid == account.uid, owner.gid == account.gid else {
           throw MisoError.invalid("Target account changed during bootstrap")
         }
-        guard
-          try BaseInputArchive.inventory(
-            data.path("opt/homebrew"), cancellation: journal.cancellation) == payload
-        else {
-          throw MisoError.invalid("Detached Homebrew payload verification failed")
-        }
-        try BaseFileTree.requireOwnership(
-          data.path("opt/homebrew"), entries: payload,
-          uid: account.uid, gid: account.gid)
+        try verifyPayload(
+          in: data, entries: payload, uid: owner.uid, gid: owner.gid,
+          cancellation: journal.cancellation)
       }
       try inputs.verifyUnchanged(cancellation: journal.cancellation)
       return Details(
-        archiveSHA256: inputs.archiveSHA256, homebrewVersion: homebrewVersion,
-        portableRubyVersion: portableRubyVersion, inputEntries: inputs.inventory.count,
-        payloadEntries: payload.count, detachedPayloadVerified: true,
-        executionControlsVerified: true, packagesInstalled: false)
+        archiveSHA256: inputs.archiveSHA256, expectedRuby: inputs.rubyVersion.runtime,
+        observed: observed, inputEntries: inputs.inventory.count, payloadEntries: payload.count)
     }
   }
 }
