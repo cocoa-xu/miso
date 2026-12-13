@@ -11,6 +11,7 @@ public enum BasePipeline {
     let stages: [String]
     let configuration: VirtualHardware.ValidationReceipt
     let baseComplete: Bool
+    var checkpoint: BaseBootstrapCheckpoint? = nil
     let runtimeVerified = false
     let vmStarted = false
   }
@@ -24,7 +25,8 @@ public enum BasePipeline {
 
   public static func run(
     source: URL, recipe recipeURL: URL, inputs: URL, output: URL,
-    keepIntermediates: Bool = false, softwareLayer: BottleSoftwareLayer? = nil,
+    keepIntermediates: Bool = false, throughBootstrap: Bool = false, preparedBootstrap: URL? = nil,
+    bootstrapJournalSHA256: String? = nil, softwareLayer: BottleSoftwareLayer? = nil,
     cancellation: CancellationToken? = nil
   ) throws -> Receipt {
     guard geteuid() == 0 else {
@@ -34,6 +36,11 @@ public enum BasePipeline {
     let recipe = try JSON.read(BaseBuildRecipe.self, from: recipeURL)
     try recipe.validate()
     if let softwareLayer { try softwareLayer.requireRecipe(recipeHash, target: recipe.target) }
+    guard (preparedBootstrap == nil) == (bootstrapJournalSHA256 == nil),
+      !throughBootstrap || (preparedBootstrap == nil && softwareLayer == nil),
+      (!throughBootstrap && preparedBootstrap == nil)
+        || BaseBootstrap.usesOfflineBootstrap(recipe.target)
+    else { throw MisoError.invalid("Invalid bootstrap checkpoint options for this target") }
     let inputVolume = try GuestVolume(inputs)
     guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
       throw MisoError.invalid("Cannot locate native build executable")
@@ -44,8 +51,12 @@ public enum BasePipeline {
       sourceVolume.path("manifest.json"), relativeTo: source)
     try requireVanilla(
       SafeFile.read(sourceVolume.path("manifest.json"), limit: 1 << 20), target: recipe.target)
+    if let preparedBootstrap {
+      try BaseBootstrapCheckpoint.requireSeparate(folder: preparedBootstrap, output: output)
+    }
     let journal = try ExecutionJournal(
-      output: output, operation: "base-build", cancellation: cancellation)
+      output: output, operation: throughBootstrap ? "base-build-bootstrap" : "base-build",
+      cancellation: cancellation)
     return try journal.perform {
       try journal.setMetadata("recipe", value: recipe)
       try journal.setMetadata("stage", value: "preflight")
@@ -58,7 +69,17 @@ public enum BasePipeline {
       var previous: URL?
       var completed: [String] = []
       var certificateDetails: BaseCertificates.Details?
-      for (index, step) in recipe.steps.enumerated() {
+      if let preparedBootstrap, let bootstrapJournalSHA256 {
+        current = try BaseBootstrapCheckpoint.resume(
+          folder: preparedBootstrap, journalSHA256: bootstrapJournalSHA256, source: sourceManifest,
+          target: recipe.target, recipeSHA256: recipeHash, output: output,
+          cancellation: journal.cancellation)
+        completed = BaseBootstrapCheckpoint.stages
+        try journal.setMetadata("bootstrapJournalSHA256", value: bootstrapJournalSHA256)
+        try journal.setMetadata("completedStages", value: completed)
+      }
+      let steps = recipe.steps.prefix(throughBootstrap ? 2 : recipe.steps.count)
+      for (index, step) in steps.enumerated().dropFirst(completed.count) {
         try BuildProgress.run("Base \(index + 1)/11: \(step.stage.title)") {
           try journal.cancellation.check()
           for record in step.files.values {
@@ -99,6 +120,22 @@ public enum BasePipeline {
           completed.append(step.stage.operation)
           try journal.setMetadata("completedStages", value: completed)
         }
+      }
+      if throughBootstrap {
+        guard completed == BaseBootstrapCheckpoint.stages,
+          try SafeFile.sha256(recipeURL) == recipeHash,
+          try SafeFile.sha256(executable) == executableHash,
+          try Artifacts.record(sourceVolume.path("manifest.json"), relativeTo: source)
+            == sourceManifest
+        else { throw MisoError.invalid("Bootstrap construction inputs or stage order changed") }
+        _ = try ImageBundle.verify(source)
+        let checkpoint = try BaseBootstrapCheckpoint.record(
+          folder: output, vanilla: sourceManifest, cancellation: journal.cancellation)
+        return try Receipt(
+          target: recipe.target, recipeSHA256: recipeHash, bundle: BaseBootstrapCheckpoint.bundle,
+          files: ImageBundle.verify(current).files, stages: completed,
+          configuration: VirtualHardware.validateBundle(current, allowUnavailableHost: true),
+          baseComplete: false, checkpoint: checkpoint)
       }
       let finalStage = output.appendingPathComponent("11-cleanup")
       try BuildProgress.run("Base 11/11: Clean caches, audit dependencies and optimize disk space")

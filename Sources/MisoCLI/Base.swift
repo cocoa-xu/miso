@@ -65,13 +65,20 @@ struct Base: AsyncParsableCommand {
     @Option var output: String
     @OptionGroup var layer: SoftwareLayerOptions
     @Flag var keepIntermediates = false
+    @Flag(help: "Finish after the verified, stopped Homebrew bootstrap stage.") var throughBootstrap = false
+    @Option(help: "Use the 02 bundle and stage receipts from a completed --through-bootstrap build.")
+    var preparedBootstrap: String?
+    @Option(help: "Host-recorded SHA-256 of the prepared bootstrap journal.") var bootstrapJournalSha256: String?
     @MainActor func run() async throws {
       let cancellation = try CancellationScope()
       defer { withExtendedLifetime(cancellation) {} }
       try printJSON(
         BasePipeline.run(
           source: fileURL(source), recipe: fileURL(recipe), inputs: fileURL(inputs),
-          output: fileURL(output), keepIntermediates: keepIntermediates, softwareLayer: try layer.request(recipe: fileURL(recipe)),
+          output: fileURL(output), keepIntermediates: keepIntermediates,
+          throughBootstrap: throughBootstrap, preparedBootstrap: preparedBootstrap.map(fileURL),
+          bootstrapJournalSHA256: bootstrapJournalSha256,
+          softwareLayer: try layer.request(recipe: fileURL(recipe)),
           cancellation: cancellation.token))
     }
   }

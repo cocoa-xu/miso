@@ -58,6 +58,23 @@ sudo "$(command -v miso)" base build --source vanilla/assembled/bundle \
 Use `miso base --help` for input preparation and `miso xcode --help` for Xcode,
 SDK and Simulator installation. Each subcommand provides its own `--help`.
 
+For Tahoe 25G72 and 25G76, an external software factory can consume the
+verified bootstrap from the same Base construction run. Use a distinct output
+directory for each command.
+
+```sh
+sudo -n miso base build --through-bootstrap --source vanilla --recipe base-recipe.json \
+  --inputs inputs --output prepared
+bootstrap_journal=$(shasum -a 256 prepared/journal.json | awk '{print $1}')
+```
+
+The stopped bundle is `prepared/02-bootstrap/bundle`. Its payload inventory and
+both stages' journals and manifests are recorded in `result.checkpoint.evidence`.
+Retain the journal digest on the build host. To continue the original build,
+pass `--prepared-bootstrap prepared --bootstrap-journal-sha256 "$bootstrap_journal"`
+to `miso base build` with the same Vanilla source and recipe. The command
+checks their identities and the complete 02 disk before starting stage 03.
+
 For Tahoe 25G72 and 25G76, a normally booted factory VM can install Base bottles
 from the prepared resolution and local archives. Start with the empty Homebrew
 prefix from the bootstrap stage. Save the output of `miso base bottles verify`
