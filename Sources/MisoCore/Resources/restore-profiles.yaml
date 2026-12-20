@@ -1,0 +1,234 @@
+---
+- schemaVersion: 1
+  restore:
+    release:
+      version: 15.6.1
+      build: 24G90
+    family: sequoia
+    ipswSHA256: 3d87686b691ac765eb6a6b3082b2334e2af9710096a00432dd519af89ff2ea78
+    commandLineTools:
+      product: '082-41241'
+      version: 16.4.0.0.1.1747106510
+      sdk: MacOSX15.5.sdk
+  keepSiriControlIntents: false
+  captureReminderSHA256: 3013d862c3b03ba286a0354321170f12abc1d8d07cff496cfcf41e585fc03f6c
+- schemaVersion: 1
+  restore:
+    release:
+      version: 26.6.2
+      build: 25G83
+    family: tahoe
+    ipswSHA256: 885503b7f4b06609e9a512f2befd40f59730640a3f1233e3892d60affdd51c95
+    commandLineTools:
+      product: 140-17812
+      version: 26.6.0.0.1781586589
+      sdk: MacOSX26.5.sdk
+  keepSiriControlIntents: false
+- schemaVersion: 1
+  restore:
+    release:
+      version: '27.0'
+      build: 26A428
+    family: goldenGate
+    ipswSHA256: 2a5d3c695d501022b7fad9adaffcf2627bcb867d993fb5662dcd41bac99a2836
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: true
+  session:
+    loginSHA256: c5e445044388abe7e8441aef87417884771ae41da64402a8d26c8671d2d131d7
+    tccdSHA256: 51511100c32201166912c7152302f093528344975403b1c663f7247fb95638c0
+    schemaSHA256: f24d4076c1123e89102defbd09c860f4668147c74609644dc0e06f3be5e6d072
+    schemaVersion: 36
+    versionNumber: 452984832
+    buildNumber: 54539648
+  captureReminderSHA256: 471218d0849d6f177bf62036d2d7e2aca89ea4333b7398d9b72d3b1cb3ee1e2b
+- schemaVersion: 1
+  restore:
+    release:
+      version: 27.0.1
+      build: 26A434
+    family: goldenGate
+    ipswSHA256: 2f016638293c3e641b8b25391a76fbc16563b3711915a5551cf8aa0f5598a5c1
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: true
+  session:
+    loginSHA256: 59aed05e3e14eaaf551aa4cc488205a72867f385c36620f991849687ac68058d
+    tccdSHA256: 51511100c32201166912c7152302f093528344975403b1c663f7247fb95638c0
+    schemaSHA256: f24d4076c1123e89102defbd09c860f4668147c74609644dc0e06f3be5e6d072
+    schemaVersion: 36
+    versionNumber: 452985088
+    buildNumber: 54539840
+  captureReminderSHA256: 471218d0849d6f177bf62036d2d7e2aca89ea4333b7398d9b72d3b1cb3ee1e2b
+- schemaVersion: 1
+  restore:
+    release:
+      version: '27.2'
+      build: 26B118
+    family: goldenGate
+    ipswSHA256: 7e032d3fa312987640631c8b7117e63ba051e4a5e21a1c27e8a4a4b49704054d
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: false
+  session:
+    loginSHA256: 3accb6c493ece176544553e2923d95db735175e94e1acdd453b3bc4f10e9beb3
+    tccdSHA256: f2e0eb0517fe0e7dde58b20e5064428cd5a9b2f1a1eb330cdd13d6de033fb33d
+    schemaSHA256: 774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38
+    schemaVersion: 37
+    versionNumber: 453115904
+    buildNumber: 54595264
+  captureReminderSHA256: f23e8496aa88784041616e223504d43dc7162803eb549c474d9f10f959de28a5
+- schemaVersion: 1
+  restore:
+    release:
+      version: '27.2'
+      build: 26B123
+    family: goldenGate
+    ipswSHA256: 6613b34e8589db2202a01ec37a2648afb141ece13428175183f8f3e38438534f
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: true
+  session:
+    loginSHA256: 5253e0d3ee5e5fa6dd228f4f6bb53af5304a785209adcd1bfdd57e70e606b6f7
+    tccdSHA256: f2e0eb0517fe0e7dde58b20e5064428cd5a9b2f1a1eb330cdd13d6de033fb33d
+    schemaSHA256: 774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38
+    schemaVersion: 37
+    versionNumber: 453115904
+    buildNumber: 54595424
+  captureReminderSHA256: f23e8496aa88784041616e223504d43dc7162803eb549c474d9f10f959de28a5
+- schemaVersion: 1
+  restore:
+    release:
+      version: 27.2.1
+      build: 26B131
+    family: goldenGate
+    ipswSHA256: 233e85a09887579d47d0b195e7db72be7f204261059c6946f719acf6b300814f
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: false
+  session:
+    loginSHA256: 43a3bdab7c80ae9273ae08defd3cf41b8ea3eda114cc5e38ec208fbf156cdbbd
+    tccdSHA256: f2e0eb0517fe0e7dde58b20e5064428cd5a9b2f1a1eb330cdd13d6de033fb33d
+    schemaSHA256: 774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38
+    schemaVersion: 37
+    versionNumber: 453116160
+    buildNumber: 54595680
+  captureReminderSHA256: f23e8496aa88784041616e223504d43dc7162803eb549c474d9f10f959de28a5
+- schemaVersion: 1
+  restore:
+    release:
+      version: '27.3'
+      build: 26C5035r
+    family: goldenGate
+    ipswSHA256: 1f372fa17c2a6c7e10fd135213b928028e9fbe73d54b949deb6c04bea57c93fa
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: false
+  session:
+    loginSHA256: ae1db68111c3c9006cc7785e23ac250ecc4ba2cbc3d69a68d97bdad3300723db
+    tccdSHA256: e189a80adb0e3635527dd30c56fb136a2fe0d70fc4a720c26b263ef112329d6e
+    schemaSHA256: 774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38
+    schemaVersion: 37
+    versionNumber: 453181440
+    buildNumber: 54687090
+  captureReminderSHA256: cd97f7440c3d2cf2b91d3131eda1499ec48fa7512686ebbbcc38b7acd976368f
+- schemaVersion: 1
+  restore:
+    release:
+      version: '27.3'
+      build: 26C60
+    family: goldenGate
+    ipswSHA256: 607bfa81fdb8879ce7ce4ce434bbf150ae3a5c6807e06c40c1ee2cf1d54cc5a2
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: true
+  session:
+    loginSHA256: 9353f497a2449558f065aff2b5c2dc327dd9ca2b484932ade8d4abb800b46eb6
+    tccdSHA256: 35b82170a4d00715ae0489d8e4dcf27052d42fef484189e4839e55cf97314561
+    schemaSHA256: 774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38
+    schemaVersion: 37
+    versionNumber: 453181440
+    buildNumber: 54658944
+  captureReminderSHA256: '08afd711948cadadbb10937c247d5834f02b804dd27adfc95daad61583298ed7'
+- schemaVersion: 1
+  restore:
+    release:
+      version: '27.4'
+      build: 26D5036g
+    family: goldenGate
+    ipswSHA256: e53cd235c79c985a0a0af5d42bf2c54a5e62ece6e8c1d790ab2d26d4eea02009
+    commandLineTools:
+      product: '082-83364'
+      version: 27.0.0.0.1788430756
+      sdk: MacOSX27.0.sdk
+  keepSiriControlIntents: true
+  session:
+    loginSHA256: c471a683d15cd090dfcc77c6461f12e379a00902810a1096e6e19ad11a7006dd
+    tccdSHA256: 3a6ee5cffce5f5c14e7c33ae7a9dc83bbac7b1202593da7c3e921419ebc2f2da
+    schemaSHA256: 774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38
+    schemaVersion: 37
+    versionNumber: 453246976
+    buildNumber: 54752647
+  captureReminderSHA256: 45e42c3858ba7b6ab440905e44bc02b9c2a8b0cbba155f5d113075f68f4c4a35
+- schemaVersion: 1
+  restore:
+    release:
+      version: 26.6.1
+      build: 25G76
+    family: tahoe
+    ipswSHA256: ebea9fbe4afd84eed0a4f9673b75cd0f46e15576e01615026368b6e5f1af0f03
+    commandLineTools:
+      product: 140-17812
+      version: 26.6.0.0.1781586589
+      sdk: MacOSX26.5.sdk
+  keepSiriControlIntents: false
+- schemaVersion: 1
+  restore:
+    release:
+      version: '26.6'
+      build: 25G72
+    family: tahoe
+    ipswSHA256: a8d59bdec11a16f704c1a41edc86461c77e71c790ac834a05266b9670287142c
+    commandLineTools:
+      product: 140-17812
+      version: 26.6.0.0.1781586589
+      sdk: MacOSX26.5.sdk
+  keepSiriControlIntents: false
+- schemaVersion: 1
+  restore:
+    release:
+      version: 26.5.2
+      build: 25F84
+    family: tahoe
+    ipswSHA256: 065abd295a1a456a46c1155217eab92ee95816520ec9aeed83f249f074f68a04
+    commandLineTools:
+      product: 140-17812
+      version: 26.6.0.0.1781586589
+      sdk: MacOSX26.5.sdk
+  keepSiriControlIntents: false
+- schemaVersion: 1
+  restore:
+    release:
+      version: 26.5.1
+      build: 25F80
+    family: tahoe
+    ipswSHA256: 83f53dc7f9cce465ba88dd487bda74ce60c5582fcd45251eeeb9aea7f5a72f4d
+    commandLineTools:
+      product: 140-17812
+      version: 26.6.0.0.1781586589
+      sdk: MacOSX26.5.sdk
+  keepSiriControlIntents: false

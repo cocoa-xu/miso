@@ -12,6 +12,7 @@ shasum -a 256 -c miso.tar.gz.sha256
 tar -xzf miso.tar.gz
 mkdir -p "$HOME/.local/bin"
 install -m 755 miso "$HOME/.local/bin/miso"
+cp -R miso_MisoCore.bundle "$HOME/.local/bin/"
 export PATH="$HOME/.local/bin:$PATH"
 miso --version
 ```
@@ -22,6 +23,23 @@ reported by name. Downloads and Apple personalization need network access.
 No Python or third-party `ipsw` executable is required.
 
 ## Build an image
+
+To collect all restore, login, TCC and capture-reminder hashes for a new build:
+
+```sh
+miso ipsw profile restore.ipsw
+miso --profile restore.profile.yaml ipsw inspect restore.ipsw
+```
+
+This writes `restore.profile.yaml`, including version stamps for unregistered
+builds. It retrieves the System component's key from Apple, mounts it read-only,
+and removes temporary images afterward. Use `--output file.yaml` to choose the
+file. The generated profile inherits the existing Command Line Tools product for
+its macOS family. No VM is started.
+
+Pass `--profile file.yaml` before any command to use the file without recompiling,
+including `sudo miso --profile file.yaml restore ...`. Bundled profiles are also
+YAML files; session hashes, capture reminders and service rules use the same data.
 
 List supported targets and create a configuration:
 

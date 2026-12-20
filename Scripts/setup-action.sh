@@ -24,7 +24,9 @@ complete=false
 trap 'if [[ "$complete" != true ]]; then rm -rf "$installation"; fi' EXIT
 if [[ "$version" == source ]]; then
   make -C "$GITHUB_ACTION_PATH" build
-  install -m 755 "$GITHUB_ACTION_PATH/.build/release/miso" "$installation/miso"
+  binary_directory=$(cd "$GITHUB_ACTION_PATH" && swift build -c release --disable-automatic-resolution --show-bin-path)
+  install -m 755 "$binary_directory/miso" "$installation/miso"
+  cp -R "$binary_directory/miso_MisoCore.bundle" "$installation/"
 elif [[ "$version" == latest ]]; then
   gh release download --repo cocoa-xu/miso --pattern 'miso.tar.gz*' --dir "$installation"
 else

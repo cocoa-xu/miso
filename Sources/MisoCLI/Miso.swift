@@ -4,6 +4,13 @@ import MisoCore
 
 @main
 struct Miso: AsyncParsableCommand {
+  @Option(help: "Load an additional YAML image profile before running the command.")
+  var profile: String?
+
+  func validate() throws {
+    if let profile { try ImageProfile.load(fileURL(profile)) }
+  }
+
   static let configuration = CommandConfiguration(
     commandName: "miso",
     abstract: "Offline macOS image tools.",

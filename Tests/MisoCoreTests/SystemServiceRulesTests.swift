@@ -176,12 +176,14 @@ import Testing
 @Test(arguments: [
   ("27.0", "26A428", "27.0.0"), ("27.0.1", "26A434", "27.0.1"),
   ("27.2", "26B123", "27.2.0"), ("27.3", "26C60", "27.3.0"),
+  ("27.4", "26D5036g", "27.4.0"),
 ])
 func goldenGateBuildLeavesTheWidgetControlIntentProviderAvailable(
   version: String, build: String, normalized: String
 ) throws {
   let policy = SystemPolicy.slim
-  let selected = try SystemServiceRules.resolve(policy, release: .init(version: version, build: build))
+  let selected = try SystemServiceRules.resolve(
+    policy, release: .init(version: version, build: build))
   let fallback = try SystemServiceRules.resolve(
     policy, release: .init(version: version, build: "unqualified"))
   #expect(selected.matches.first { $0.feature == "siri" }?.scope == "build:\(normalized)/\(build)")

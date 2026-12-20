@@ -49,6 +49,14 @@ public final class IPSWArchive {
 
   deinit { try? sourceHandle.close() }
 
+  func fingerprintSHA256(cancellation: CancellationToken? = nil) throws -> String {
+    try requireUnchangedSource()
+    let digest = try SafeFile.sha256(sourceHandle, cancellation: cancellation)
+    try requireUnchangedSource()
+    verifiedArchiveSHA256 = digest
+    return digest
+  }
+
   public func verifySHA256(_ expected: String, cancellation: CancellationToken? = nil) throws {
     try SafeFile.validateSHA256(expected)
     try requireUnchangedSource()

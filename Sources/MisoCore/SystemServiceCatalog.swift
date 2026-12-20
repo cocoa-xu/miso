@@ -81,16 +81,18 @@ enum SystemServiceCatalog {
 
   static let features = existingFeatures.merging(cloudFeatures) { _, new in new }
 
-  static let rules: [String: [SystemServiceRules.Rule]] = {
+  static var rules: [String: [SystemServiceRules.Rule]] {
     var result = existingFeatures.mapValues { labels in
       [15, 26, 27].map { major in
         SystemServiceRules.Rule(scope: .major(major), action: .services(labels))
       }
     }
-    let controlIntentBuilds: [SystemServiceRules.Scope] = [
-      .build(27, 0, 0, "26A428"), .build(27, 0, 1, "26A434"),
-      .build(27, 2, 0, "26B123"), .build(27, 3, 0, "26C60"),
-    ]
+    let controlIntentBuilds = ImageProfile.all.compactMap { profile -> SystemServiceRules.Scope? in
+      guard profile.keepSiriControlIntents,
+        let version = try? MacOSVersion(profile.restore.release.version)
+      else { return nil }
+      return .build(version.major, version.minor, version.patch, profile.restore.release.build)
+    }
     let siriWithoutControlIntents = siriServices.filter { $0 != "com.apple.siriactionsd" }
     result["siri", default: []] += controlIntentBuilds.map {
       SystemServiceRules.Rule(scope: $0, action: .services(siriWithoutControlIntents))
@@ -105,5 +107,5 @@ enum SystemServiceCatalog {
       ]
     }
     return result
-  }()
+  }
 }

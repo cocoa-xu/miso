@@ -233,9 +233,11 @@ public final class DiskImageSession {
   private var detachDeadline: TimeInterval?
   private static let detachTimeout: TimeInterval = 120
   private let forceReadOnlyDetach: Bool
+  private let rawImage: Bool
 
   public init(
-    image: URL, readOnly: Bool, journal: ExecutionJournal, forceReadOnlyDetach: Bool = false
+    image: URL, readOnly: Bool, journal: ExecutionJournal, forceReadOnlyDetach: Bool = false,
+    rawImage: Bool = false
   ) throws {
     guard journal.record.status == .running else {
       throw MisoError.invalid("Image sessions require an active operation")
@@ -255,6 +257,7 @@ public final class DiskImageSession {
       throw MisoError.invalid("Forced detach requires an owned read-only image")
     }
     self.forceReadOnlyDetach = forceReadOnlyDetach
+    self.rawImage = rawImage
     self.image = image
     self.readOnly = readOnly
     self.journal = journal
@@ -335,6 +338,7 @@ public final class DiskImageSession {
       throw MisoError.invalid("Image is already attached or this session was used")
     }
     var arguments = ["attach", "-nobrowse", "-plist"]
+    if rawImage { arguments += ["-imagekey", "diskimage-class=CRawDiskImage"] }
     if readOnly { arguments += ["-readonly", "-owners", "on"] }
     if let mountPoint {
       guard readOnly, mountPoint.isFileURL, mountPoint.path == mountPoint.standardized.path,

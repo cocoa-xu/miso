@@ -29,63 +29,13 @@ enum OfflineSessionState {
   static func profile(for target: MacOSRelease) throws -> Profile? {
     let restore = try RestoreProfile.select(target)
     guard restore.family == .goldenGate else { return nil }
-    let implementation: (loginSHA256: String, versionNumber: Int, buildNumber: Int)
-    switch target {
-    case MacOSRelease(version: "27.0", build: "26A428"):
-      implementation = (
-        "c5e445044388abe7e8441aef87417884771ae41da64402a8d26c8671d2d131d7",
-        452_984_832, 54_539_648
-      )
-    case MacOSRelease(version: "27.0.1", build: "26A434"):
-      implementation = (
-        "59aed05e3e14eaaf551aa4cc488205a72867f385c36620f991849687ac68058d",
-        452_985_088, 54_539_840
-      )
-    case MacOSRelease(version: "27.2", build: "26B118"):
-      return Profile(
-        target: target,
-        loginSHA256: "3accb6c493ece176544553e2923d95db735175e94e1acdd453b3bc4f10e9beb3",
-        tccdSHA256: "f2e0eb0517fe0e7dde58b20e5064428cd5a9b2f1a1eb330cdd13d6de033fb33d",
-        schemaSHA256: "774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38",
-        schemaVersion: 37, versionNumber: 453_115_904, buildNumber: 54_595_264)
-    case MacOSRelease(version: "27.2", build: "26B123"):
-      return Profile(
-        target: target,
-        loginSHA256: "5253e0d3ee5e5fa6dd228f4f6bb53af5304a785209adcd1bfdd57e70e606b6f7",
-        tccdSHA256: "f2e0eb0517fe0e7dde58b20e5064428cd5a9b2f1a1eb330cdd13d6de033fb33d",
-        schemaSHA256: "774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38",
-        schemaVersion: 37, versionNumber: 453_115_904, buildNumber: 54_595_424)
-    case MacOSRelease(version: "27.2.1", build: "26B131"):
-      return Profile(
-        target: target,
-        loginSHA256: "43a3bdab7c80ae9273ae08defd3cf41b8ea3eda114cc5e38ec208fbf156cdbbd",
-        tccdSHA256: "f2e0eb0517fe0e7dde58b20e5064428cd5a9b2f1a1eb330cdd13d6de033fb33d",
-        schemaSHA256: "774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38",
-        schemaVersion: 37, versionNumber: 453_116_160, buildNumber: 54_595_680)
-    case MacOSRelease(version: "27.3", build: "26C5035r"):
-      return Profile(
-        target: target,
-        loginSHA256: "ae1db68111c3c9006cc7785e23ac250ecc4ba2cbc3d69a68d97bdad3300723db",
-        tccdSHA256: "e189a80adb0e3635527dd30c56fb136a2fe0d70fc4a720c26b263ef112329d6e",
-        schemaSHA256: "774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38",
-        schemaVersion: 37, versionNumber: 453_181_440, buildNumber: 54_687_090)
-    case MacOSRelease(version: "27.3", build: "26C60"):
-      return Profile(
-        target: target,
-        loginSHA256: "9353f497a2449558f065aff2b5c2dc327dd9ca2b484932ade8d4abb800b46eb6",
-        tccdSHA256: "35b82170a4d00715ae0489d8e4dcf27052d42fef484189e4839e55cf97314561",
-        schemaSHA256: "774124470f844eebbf985545941fcf1e055a70a032a948557ee586195a65be38",
-        schemaVersion: 37, versionNumber: 453_181_440, buildNumber: 54_658_944)
-    default:
+    guard let session = ImageProfile.find(target)?.session else {
       throw MisoError.unsupported("Session state needs an exact macOS 27 profile")
     }
     return Profile(
-      target: target,
-      loginSHA256: implementation.loginSHA256,
-      tccdSHA256: "51511100c32201166912c7152302f093528344975403b1c663f7247fb95638c0",
-      schemaSHA256: "f24d4076c1123e89102defbd09c860f4668147c74609644dc0e06f3be5e6d072",
-      schemaVersion: 36, versionNumber: implementation.versionNumber,
-      buildNumber: implementation.buildNumber)
+      target: target, loginSHA256: session.loginSHA256, tccdSHA256: session.tccdSHA256,
+      schemaSHA256: session.schemaSHA256, schemaVersion: session.schemaVersion,
+      versionNumber: session.versionNumber, buildNumber: session.buildNumber)
   }
 
   static func screenSharingRequirement(for target: MacOSRelease) throws -> Data? {

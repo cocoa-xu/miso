@@ -23,7 +23,7 @@ let package = Package(
       dependencies: [
         "CMiso", "CZstd", "MisoSystem", "ZIPFoundation", "Yams",
         .product(name: "ArchiveKit", package: "libarchive.xcframework"),
-      ]),
+      ], resources: [.copy("Resources/restore-profiles.yaml")]),
     .executableTarget(
       name: "MisoCLI",
       dependencies: [

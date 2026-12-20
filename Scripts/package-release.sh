@@ -30,6 +30,7 @@ fi
 staging=$(mktemp -d "${TMPDIR:-/tmp}/miso-release.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 install -m 755 "$binary" "$staging/miso"
+cp -R "${binary%/*}/miso_MisoCore.bundle" "$staging/"
 cp README.md ACKNOWLEDGMENTS.md "$staging/"
 cp -R ThirdPartyLicenses docs "$staging/"
 {
@@ -38,12 +39,13 @@ cp -R ThirdPartyLicenses docs "$staging/"
   swift --version
 } > "$staging/BUILD.txt"
 COPYFILE_DISABLE=1 tar -czf "$output/$archive" -C "$staging" \
-  miso README.md ACKNOWLEDGMENTS.md ThirdPartyLicenses docs BUILD.txt
+  miso miso_MisoCore.bundle README.md ACKNOWLEDGMENTS.md ThirdPartyLicenses docs BUILD.txt
 mkdir "$staging/verify"
 tar -xzf "$output/$archive" -C "$staging/verify"
 codesign --verify --strict "$staging/verify/miso"
 [[ "$("$staging/verify/miso" --version)" == "$version" ]]
 "$staging/verify/miso" --help > /dev/null
+"$staging/verify/miso" profiles > /dev/null
 (
   cd "$output"
   shasum -a 256 "$archive" > "$archive.sha256"
