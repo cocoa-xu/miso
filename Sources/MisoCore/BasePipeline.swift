@@ -289,10 +289,15 @@ public enum BasePipeline {
             plan: file("plan"), inputs: directory("inputs"), cancellation: cancellation
           ).target)
       case .security:
-        let plan = try JSON.read(BaseSecurity.Plan.self, from: file("plan"))
-        try plan.validate()
-        configuredAgents.append(plan.tartVersion)
-        releases.append(plan.target)
+        if let stock = try BaseStockSecurity.readPlan(file("plan")) {
+          configuredAgents.append(stock.tartVersion)
+          releases.append(stock.target)
+        } else {
+          let plan = try JSON.read(BaseSecurity.Plan.self, from: file("plan"))
+          try plan.validate()
+          configuredAgents.append(plan.tartVersion)
+          releases.append(plan.target)
+        }
       case .settings:
         let plan = try JSON.read(BaseSystemSettings.Plan.self, from: file("plan"))
         try plan.validate()

@@ -285,6 +285,13 @@ struct Base: AsyncParsableCommand {
     @MainActor func run() async throws {
       let cancellation = try CancellationScope()
       defer { withExtendedLifetime(cancellation) {} }
+      if let stock = try BaseStockSecurity.readPlan(fileURL(plan)) {
+        try printJSON(
+          BaseStockSecurity.run(
+            source: fileURL(source), plan: stock, boot: fileURL(boot), output: fileURL(output),
+            username: username, cancellation: cancellation.token))
+        return
+      }
       try printJSON(
         BaseSecurity.run(
           source: fileURL(source), plan: fileURL(plan), boot: fileURL(boot),
