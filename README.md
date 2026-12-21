@@ -96,6 +96,16 @@ pass `--prepared-bootstrap prepared --bootstrap-journal-sha256 "$bootstrap_journ
 to `miso base build` with the same Vanilla source and recipe. The command
 checks their identities and the complete 02 disk before starting stage 03.
 
+A build stopped after stages 01–07 can continue at security with
+`--prepared-software prepared --software-journal-sha256 SHA256`, where the digest
+is recorded from `prepared/07-gcm/journal.json`. Use a separate output directory
+and the same Vanilla source and recipe. The command verifies all seven stage
+receipts, their manifest chain and the complete software disk before continuing.
+The explicit `stock-protections-no-screen-recording` security plan removes only
+the recognized inherited MISO Screen Recording grant, preserves other policy
+entries and verifies consent again through a read-only mount. Unexpected grants
+or policy entries fail construction.
+
 For Tahoe 25G72 and 25G76, a normally booted factory VM can install Base bottles
 from the prepared resolution and local archives. Start with the empty Homebrew
 prefix from the bootstrap stage. Save the output of `miso base bottles verify`

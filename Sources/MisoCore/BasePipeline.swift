@@ -27,6 +27,7 @@ public enum BasePipeline {
     source: URL, recipe recipeURL: URL, inputs: URL, output: URL,
     keepIntermediates: Bool = false, throughBootstrap: Bool = false, preparedBootstrap: URL? = nil,
     bootstrapJournalSHA256: String? = nil, softwareLayer: BottleSoftwareLayer? = nil,
+    preparedSoftware: URL? = nil, softwareJournalSHA256: String? = nil,
     cancellation: CancellationToken? = nil
   ) throws -> Receipt {
     guard geteuid() == 0 else {
@@ -37,6 +38,8 @@ public enum BasePipeline {
     try recipe.validate()
     if let softwareLayer { try softwareLayer.requireRecipe(recipeHash, target: recipe.target) }
     guard (preparedBootstrap == nil) == (bootstrapJournalSHA256 == nil),
+      (preparedSoftware == nil) == (softwareJournalSHA256 == nil),
+      preparedSoftware == nil || (!throughBootstrap && preparedBootstrap == nil && softwareLayer == nil),
       !throughBootstrap || (preparedBootstrap == nil && softwareLayer == nil),
       (!throughBootstrap && preparedBootstrap == nil)
         || BaseBootstrap.usesOfflineBootstrap(recipe.target)
@@ -69,6 +72,14 @@ public enum BasePipeline {
       var previous: URL?
       var completed: [String] = []
       var certificateDetails: BaseCertificates.Details?
+      if let preparedSoftware, let softwareJournalSHA256 {
+        current = try BaseSoftwareCheckpoint.resume(
+          folder: preparedSoftware, journalSHA256: softwareJournalSHA256, source: sourceManifest,
+          recipe: recipe, output: output, cancellation: journal.cancellation)
+        completed = BaseSoftwareCheckpoint.stages.map(\.operation)
+        try journal.setMetadata("softwareJournalSHA256", value: softwareJournalSHA256)
+        try journal.setMetadata("completedStages", value: completed)
+      }
       if let preparedBootstrap, let bootstrapJournalSHA256 {
         current = try BaseBootstrapCheckpoint.resume(
           folder: preparedBootstrap, journalSHA256: bootstrapJournalSHA256, source: sourceManifest,

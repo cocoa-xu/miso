@@ -69,6 +69,10 @@ struct Base: AsyncParsableCommand {
     @Option(help: "Use the 02 bundle and stage receipts from a completed --through-bootstrap build.")
     var preparedBootstrap: String?
     @Option(help: "Host-recorded SHA-256 of the prepared bootstrap journal.") var bootstrapJournalSha256: String?
+    @Option(help: "Reuse stages 01–07 from a stopped Base build with the same recipe.")
+    var preparedSoftware: String?
+    @Option(help: "Host-recorded SHA-256 of the completed 07-gcm journal.")
+    var softwareJournalSha256: String?
     @MainActor func run() async throws {
       let cancellation = try CancellationScope()
       defer { withExtendedLifetime(cancellation) {} }
@@ -79,6 +83,7 @@ struct Base: AsyncParsableCommand {
           throughBootstrap: throughBootstrap, preparedBootstrap: preparedBootstrap.map(fileURL),
           bootstrapJournalSHA256: bootstrapJournalSha256,
           softwareLayer: try layer.request(recipe: fileURL(recipe)),
+          preparedSoftware: preparedSoftware.map(fileURL), softwareJournalSHA256: softwareJournalSha256,
           cancellation: cancellation.token))
     }
   }

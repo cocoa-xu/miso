@@ -28,6 +28,70 @@ private func buildRecipe() -> BaseBuildRecipe {
     })
 }
 
+@Test func preparedSoftwareBindsEveryStageToTheParentRecipeAndDisk() throws {
+  let temp = try TemporaryDirectory()
+  defer { temp.remove() }
+  let folder = temp.url.appendingPathComponent("prepared")
+  let output = temp.url.appendingPathComponent("next")
+  let recipe = buildRecipe()
+  let build = try ExecutionJournal(output: folder, operation: "base-build")
+  try build.setMetadata("recipe", value: recipe)
+  try build.setMetadata("completedStages", value: BaseSoftwareCheckpoint.stages.map(\.operation))
+  let source = ImageBundle.FileRecord(path: "manifest.json", bytes: 6, sha256: SafeFile.sha256(Data("parent".utf8)))
+  var previous = source
+  func value(_ input: some Encodable) throws -> JSONValue {
+    try JSON.decode(JSONValue.self, from: JSON.encode(input))
+  }
+  for (index, stage) in BaseSoftwareCheckpoint.stages.enumerated() {
+    let path = folder.appendingPathComponent(String(format: "%02d-%@", index + 1, stage.rawValue))
+    let journal = try ExecutionJournal(output: path, operation: stage.operation)
+    let image = path.appendingPathComponent("bundle")
+    try SafeFile.makeDirectory(image)
+    let files = try ImageBundle.requiredFiles.sorted().map { name in
+      let file = image.appendingPathComponent(name)
+      try SafeFile.writeNew(Data(name.utf8), to: file)
+      return try Artifacts.record(file, relativeTo: image)
+    }
+    let manifest: [String: JSONValue] = [
+      "schema_version": .integer(1), "files": try value(files), "target": try value(recipe.target),
+      "base_stages": try value(BaseSoftwareCheckpoint.stages.prefix(index + 1).map(\.operation)),
+      "construction_vm_started": .bool(false), "runtime_verified": .bool(false), "base_complete": .bool(false),
+    ]
+    try SafeFile.writeNew(JSON.encode(manifest), to: image.appendingPathComponent("manifest.json"))
+    let receipt: [String: JSONValue] = [
+      "target": try value(recipe.target), "files": try value(files), "sourceManifest": try value(previous),
+      "originalsUnchanged": .bool(true), "baseComplete": .bool(false),
+      "runtimeVerified": .bool(false), "vmStarted": .bool(false),
+    ]
+    try journal.finish(receipt)
+    previous = try Artifacts.record(image.appendingPathComponent("manifest.json"), relativeTo: image)
+  }
+  try build.fail(MisoError.invalid("Stopped before security"))
+  let pin = try SafeFile.sha256(folder.appendingPathComponent("07-gcm/journal.json"))
+  let cancel = try CancellationToken()
+  func resume(_ hash: String = pin, parent: ImageBundle.FileRecord = source,
+              selected: BaseBuildRecipe = recipe, destination: URL = output) throws -> URL {
+    try BaseSoftwareCheckpoint.resume(folder: folder, journalSHA256: hash, source: parent,
+      recipe: selected, output: destination, cancellation: cancel)
+  }
+  let image = try resume()
+  #expect(image == folder.appendingPathComponent(BaseSoftwareCheckpoint.bundle))
+  #expect(throws: MisoError.self) { try resume(source.sha256) }
+  #expect(throws: MisoError.self) { try resume(parent: previous) }
+  let changed = BaseBuildRecipe(schemaVersion: 1, target: recipe.target, username: "other", steps: recipe.steps)
+  #expect(throws: MisoError.self) { try resume(selected: changed) }
+  #expect(throws: MisoError.self) { try resume(destination: folder.appendingPathComponent("next")) }
+  let disk = image.appendingPathComponent("disk.img")
+  try SafeFile.replace(Data("changed".utf8), at: disk)
+  #expect(throws: MisoError.self) { try resume() }
+  try SafeFile.replace(Data("disk.img".utf8), at: disk)
+  let earlier = folder.appendingPathComponent("02-bootstrap/bundle/manifest.json")
+  var manifest = try JSON.read([String: JSONValue].self, from: earlier)
+  manifest["runtime_verified"] = .bool(true)
+  try SafeFile.replace(JSON.encode(manifest), at: earlier)
+  #expect(throws: MisoError.self) { try resume() }
+}
+
 @Test func baseRecipeRequiresEveryStageExactlyOnceInOrder() throws {
   let recipe = buildRecipe()
   try recipe.validate()
