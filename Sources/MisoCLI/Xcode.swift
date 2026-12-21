@@ -25,6 +25,8 @@ struct Xcode: AsyncParsableCommand {
     @Option var username = "admin"
     @Flag(help: "Refresh configuration on an already completed, never-booted Xcode image.")
     var refreshExisting = false
+    @Flag(help: "Preserve the installed Xcode bundle and defer Spotlight indexing to the booted Slim guest.")
+    var protectedSlim = false
 
     @MainActor func run() async throws {
       let cancellation = try CancellationScope()
@@ -35,7 +37,7 @@ struct Xcode: AsyncParsableCommand {
           configuration: try config.map {
             try JSON.read(XcodeConfiguration.self, from: fileURL($0))
           }
-            ?? .init(), username: username, refreshExisting: refreshExisting,
+            ?? .init(), username: username, refreshExisting: refreshExisting, protectedSlim: protectedSlim,
           cancellation: cancellation.token))
     }
   }

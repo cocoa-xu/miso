@@ -31,10 +31,16 @@ public enum XcodeCompletion {
   @MainActor
   public static func run(
     source: URL, output: URL, configuration: XcodeConfiguration = .init(),
-    username: String = "admin", refreshExisting: Bool = false,
+    username: String = "admin", refreshExisting: Bool = false, protectedSlim: Bool = false,
     cancellation: CancellationToken? = nil
   ) throws -> Receipt {
     try configuration.validate()
+    var optimization = configuration.buildProfile
+    if protectedSlim {
+      guard !refreshExisting, optimization.preset == .slim,
+        optimization.system.settings.removeValue(forKey: "spotlightIndexing") == false
+      else { throw MisoError.invalid("Protected completion requires a new Slim image with booted Spotlight configuration") }
+    }
     let sourceData = try SafeFile.read(
       source.appendingPathComponent("manifest.json"), limit: 1 << 20)
     try requireStages(
@@ -60,7 +66,7 @@ public enum XcodeCompletion {
         operation: "xcode-finalize", layer: .xcode, cancellation: journal.cancellation,
         optimizationUsername: refreshExisting ? nil : username,
         xcodeApplication: configuration.applicationPath,
-        optimizationProfile: configuration.buildProfile, reapply: refreshExisting
+        optimizationProfile: optimization, reapply: refreshExisting
       ) { bundle, target, stage in
         let session = try DiskImageSession(
           image: bundle.appendingPathComponent("disk.img"), readOnly: false, journal: stage)
@@ -89,7 +95,7 @@ public enum XcodeCompletion {
           let disks = try installDeveloperDisks(
             data, application: app, configuration: configuration, journal: stage,
             reuseExisting: previousConfiguration != nil)
-          let removed = try BuildProgress.run("Remove excluded Xcode SDKs") {
+          let removed = try protectedSlim ? [] : BuildProgress.run("Remove excluded Xcode SDKs") {
             try removeExcludedSDKs(data, configuration: configuration)
           }
           let platformSDKBuilds = try BuildProgress.run("Configure Xcode platform selection") {
@@ -103,8 +109,8 @@ public enum XcodeCompletion {
             {
               try IntelTrimming.run(
                 data: data,
-                roots: [
-                  configuration.applicationPath, "opt/homebrew", "Users/\(username)/flutter",
+                roots: (protectedSlim ? [] : [configuration.applicationPath]) + [
+                  "opt/homebrew", "Users/\(username)/flutter",
                   "Users/\(username)/android-sdk", "Users/\(username)/.local/share/mise",
                 ], cancellation: stage.cancellation)
             }
