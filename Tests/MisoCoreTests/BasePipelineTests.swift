@@ -58,11 +58,12 @@ private func buildRecipe() -> BaseBuildRecipe {
       "construction_vm_started": .bool(false), "runtime_verified": .bool(false), "base_complete": .bool(false),
     ]
     try SafeFile.writeNew(JSON.encode(manifest), to: image.appendingPathComponent("manifest.json"))
-    let receipt: [String: JSONValue] = [
+    var receipt: [String: JSONValue] = [
       "target": try value(recipe.target), "files": try value(files), "sourceManifest": try value(previous),
       "originalsUnchanged": .bool(true), "baseComplete": .bool(false),
       "runtimeVerified": .bool(false), "vmStarted": .bool(false),
     ]
+    if stage == .static { receipt.removeValue(forKey: "vmStarted") }
     try journal.finish(receipt)
     previous = try Artifacts.record(image.appendingPathComponent("manifest.json"), relativeTo: image)
   }
@@ -90,6 +91,21 @@ private func buildRecipe() -> BaseBuildRecipe {
   manifest["runtime_verified"] = .bool(true)
   try SafeFile.replace(JSON.encode(manifest), at: earlier)
   #expect(throws: MisoError.self) { try resume() }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MISO_SOFTWARE_CHECKPOINT"] != nil))
+func nativeSoftwareCheckpointValidatesRetainedReceipts() throws {
+  let environment = ProcessInfo.processInfo.environment
+  let folder = URL(fileURLWithPath: try #require(environment["MISO_SOFTWARE_CHECKPOINT"]))
+  let recipe = try JSON.read(BaseBuildRecipe.self,
+    from: URL(fileURLWithPath: try #require(environment["MISO_SOFTWARE_RECIPE"])))
+  let source = URL(fileURLWithPath: try #require(environment["MISO_SOFTWARE_PARENT"]))
+  let parent = try Artifacts.record(source.appendingPathComponent("manifest.json"), relativeTo: source)
+  let pin = try SafeFile.sha256(folder.appendingPathComponent("07-gcm/journal.json"))
+  let receipt = try BaseSoftwareCheckpoint.validate(
+    folder: folder, journalSHA256: pin, source: parent, recipe: recipe)
+  #expect(receipt.target == recipe.target)
+  #expect(receipt.originalsUnchanged && receipt.vmStarted == false)
 }
 
 @Test func baseRecipeRequiresEveryStageExactlyOnceInOrder() throws {

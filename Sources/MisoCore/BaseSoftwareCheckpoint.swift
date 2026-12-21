@@ -8,7 +8,8 @@ enum BaseSoftwareCheckpoint {
     let target: MacOSRelease
     let sourceManifest: ImageBundle.FileRecord
     let files: [ImageBundle.FileRecord]
-    let originalsUnchanged, baseComplete, runtimeVerified, vmStarted: Bool
+    let originalsUnchanged, baseComplete, runtimeVerified: Bool
+    let vmStarted: Bool?
   }
 
   static func validate(
@@ -39,7 +40,8 @@ enum BaseSoftwareCheckpoint {
       let manifestURL = try volume.path(name + "/bundle/manifest.json")
       let manifest = try JSON.read([String: JSONValue].self, from: manifestURL)
       guard receipt.target == recipe.target, receipt.sourceManifest == previous,
-        receipt.originalsUnchanged, !receipt.baseComplete, !receipt.runtimeVerified, !receipt.vmStarted,
+        receipt.originalsUnchanged, !receipt.baseComplete, !receipt.runtimeVerified,
+        receipt.vmStarted == false || (stage == .static && receipt.vmStarted == nil),
         manifest["target"] == (try JSON.decode(JSONValue.self, from: JSON.encode(recipe.target))),
         manifest["files"] == (try JSON.decode(JSONValue.self, from: JSON.encode(receipt.files))),
         manifest["base_stages"] == .array(stages.prefix(index + 1).map { .string($0.operation) }),
