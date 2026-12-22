@@ -40,6 +40,8 @@ its macOS family. No VM is started.
 Pass `--profile file.yaml` before any command to use the file without recompiling,
 including `sudo miso --profile file.yaml restore ...`. Bundled profiles are also
 YAML files; session hashes, capture reminders and service rules use the same data.
+Base builds retain the selected profile in their output and pass that verified
+snapshot to every child stage, including cleanup.
 
 List supported targets and create a configuration:
 

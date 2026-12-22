@@ -61,6 +61,14 @@ public enum BasePipeline {
       output: output, operation: throughBootstrap ? "base-build-bootstrap" : "base-build",
       cancellation: cancellation)
     return try journal.perform {
+      guard let profile = ImageProfile.find(recipe.target) else {
+        throw MisoError.unsupported("Image profile for \(recipe.target.version)/\(recipe.target.build)")
+      }
+      let profileURL = journal.output.appendingPathComponent("restore.profile.yaml")
+      try profile.write(to: profileURL)
+      let profileRecord = try Artifacts.record(profileURL, relativeTo: journal.output)
+      let profileArguments = ["--profile", profileURL.path]
+      try journal.setMetadata("imageProfile", value: profileRecord)
       try journal.setMetadata("recipe", value: recipe)
       try journal.setMetadata("stage", value: "preflight")
       let plans = try BuildProgress.run("Base preflight: check inputs and Vanilla parent") {
@@ -99,6 +107,7 @@ public enum BasePipeline {
           guard try SafeFile.sha256(executable) == executableHash else {
             throw MisoError.invalid("Native build executable changed")
           }
+          _ = try Artifacts.resolve(profileRecord, under: journal.output)
           let name = String(format: "%02d-%@", index + 1, step.stage.rawValue)
           try journal.setMetadata("stage", value: name)
           let stage = output.appendingPathComponent(name)
@@ -109,7 +118,8 @@ public enum BasePipeline {
             + (step.stage == .bottles ? softwareLayer?.arguments ?? [] : [])
           let log = try journal.run(
             step.stage.operation,
-            NativeCommand(executable.path, arguments: arguments, timeout: step.stage.timeout),
+            NativeCommand(
+              executable.path, arguments: profileArguments + arguments, timeout: step.stage.timeout),
             forwardProgress: true)
           try validateStage(stage, operation: step.stage.operation, target: recipe.target)
           for record in step.files.values {
@@ -133,6 +143,7 @@ public enum BasePipeline {
         }
       }
       if throughBootstrap {
+        _ = try Artifacts.resolve(profileRecord, under: journal.output)
         guard completed == BaseBootstrapCheckpoint.stages,
           try SafeFile.sha256(recipeURL) == recipeHash,
           try SafeFile.sha256(executable) == executableHash,
@@ -160,11 +171,12 @@ public enum BasePipeline {
         let cleanupPlanURL = output.appendingPathComponent("cleanup-plan.json")
         try SafeFile.writeNew(JSON.encode(cleanupPlan), to: cleanupPlanURL)
         try journal.setMetadata("stage", value: "11-cleanup")
+        _ = try Artifacts.resolve(profileRecord, under: journal.output)
         try journal.run(
           "base-cleanup",
           NativeCommand(
             executable.path,
-            arguments: [
+            arguments: profileArguments + [
               "base", "cleanup", "--source", current.path, "--plan", cleanupPlanURL.path,
               "--output", finalStage.path, "--username", recipe.username,
             ], timeout: 10800), forwardProgress: true)
@@ -174,6 +186,7 @@ public enum BasePipeline {
       }
       return try BuildProgress.run("Base finalize: verify parent and completed image") {
         try journal.setMetadata("stage", value: "finalize")
+        _ = try Artifacts.resolve(profileRecord, under: journal.output)
         let configuration = try VirtualHardware.validateBundle(current, allowUnavailableHost: true)
         _ = try ImageBundle.verify(source)
         guard
